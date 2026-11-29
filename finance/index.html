@@ -1223,9 +1223,17 @@ function calculerComptage() {
     Cpt.calcul = { compte_usd: usdC, compte_gdes: gdesC, taux: taux };
     var ecart = Number(d.ecart_reel_gdes) || 0;
 
+    /* Le calcul en entier, ligne à ligne. Un écart annoncé sans les
+       chiffres dont il sort ne se vérifie pas : il se croit ou il se
+       subit. Ici chacun peut refaire l'addition. */
     z.innerHTML =
       '<div class="carte serree" style="margin-bottom:10px">' +
-        '<div class="total"><span class="l">Reclassement</span><span>' +
+        '<div class="total"><span class="l">Les livres disaient</span><span>' +
+          usd(d.avant.usd) + ' · ' + htg(d.avant.gdes) + '</span></div>' +
+        '<div class="total"><span class="l">Tu as compté</span><span>' +
+          usd(d.compte.usd) + ' · ' + htg(d.compte.gdes) + '</span></div>' +
+        '<div class="total"><span class="l">Reclassement au taux ' +
+          n0(d.taux) + '</span><span>' +
           (d.reclassement_usd > 0 ? '−' : '+') +
           usd(Math.abs(d.reclassement_usd)) + ' · ' +
           (d.reclassement_usd > 0 ? '+' : '−') +
@@ -1234,6 +1242,9 @@ function calculerComptage() {
           usd(d.apres.usd) + '</span></div>' +
         '<div class="total"><span class="l">Caisse gourdes après</span><span>' +
           htg(d.apres.gdes) + '</span></div>' +
+        '<div class="total gros"><span class="l">Écart restant</span><span>' +
+          (ecart === 0 ? htg(0)
+            : (ecart > 0 ? '+' : '−') + htg(Math.abs(ecart))) + '</span></div>' +
       '</div>' +
 
       bloc('Ce reclassement ne crée ni gain ni perte : la même valeur ' +
@@ -1241,8 +1252,10 @@ function calculerComptage() {
 
       (Math.abs(ecart) >= 1
         ? bloc('Il reste ' + (ecart > 0 ? 'un excédent de ' : 'un manque de ') +
-            htg(Math.abs(ecart)) + ' que le reclassement n\'explique pas. ' +
-            'Celui-là est un vrai ' + (ecart > 0 ? 'gain' : 'perte') +
+            htg(Math.abs(ecart)) + ' que le reclassement n\'explique pas, ' +
+            'soit ' + htg(d.apres.gdes) + ' calculés contre ' +
+            htg(d.compte.gdes) + ' comptés. C\'est ' +
+            (ecart > 0 ? 'un vrai gain' : 'une vraie perte') +
             ' : l\'imputer changera le bénéfice, donc la part de chaque ' +
             'associé. Tu peux l\'enregistrer plus tard, après vérification.',
             'attention', '⚠️')
@@ -4173,7 +4186,7 @@ function validerCode() {
  * « inconnue », un écran vide, un champ qui ne s'enregistre pas. Cette
  * vérification transforme tout ça en une phrase claire.
  */
-var VERSION_ATTENDUE = '2026-11-29.2';
+var VERSION_ATTENDUE = '2026-11-29.3';
 
 function verifierVersion() {
   return api('diag').then(function (d) {
