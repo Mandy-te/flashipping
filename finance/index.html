@@ -1021,7 +1021,28 @@ function blocCaisses(c) {
         '<div class="l">total au taux ' + n0(c.taux_du_jour) + '</div></div>' +
     '</div>' +
 
-    (Math.abs(ecart) >= 1
+    /* UNE POCHE NE PEUT PAS ÊTRE NÉGATIVE.
+       On ne garde pas moins cent mille gourdes dans un tiroir. Quand ça
+       arrive, ce n'est pas la caisse qui est en négatif : c'est la
+       devise enregistrée sur les mouvements passés qui ne dit pas la
+       vérité. Jusqu'au 29/11/2026, chaque livraison écrivait « USD »
+       quelle que soit la devise réellement reçue, pendant que les
+       dépenses s'enregistraient en gourdes. Tout l'encaissement porte
+       donc une étiquette dollar et toute la sortie une étiquette
+       gourde. Le total, lui, reste juste — c'est la répartition entre
+       les deux poches qui ne l'est pas. */
+    ((c.caisse_usd < 0 || c.caisse_gdes < 0)
+      ? bloc('Cette répartition n\'est pas encore fiable. Une caisse ne ' +
+          'peut pas être négative : avant le 29/11/2026, l\'application ' +
+          'enregistrait toute livraison en dollars, quelle que soit la ' +
+          'devise réellement reçue, tandis que les dépenses partaient en ' +
+          'gourdes. Les mouvements saisis À PARTIR DE MAINTENANT portent ' +
+          'la bonne devise. Pour repartir d\'une base vraie, il faut ' +
+          'compter les deux caisses une fois et enregistrer ce compte. ' +
+          'Le total, lui, reste exact.', 'attention', '⚠️')
+      : '') +
+
+    (Math.abs(ecart) >= 1 && c.caisse_usd >= 0 && c.caisse_gdes >= 0
       ? bloc('Les ' + usd(c.caisse_usd) + ' en caisse sont entrés pour ' +
           htg(c.usd_en_gdes_livres) + ' aux livres, et en valent ' +
           htg(c.usd_en_gdes_aujourdhui) + ' au taux du jour, soit ' +
