@@ -1054,7 +1054,9 @@ function blocCaisses(c) {
 
     (peut
       ? '<button class="btn vide" onclick="ouvrirTransfert()">' +
-        '💱 Transférer entre devises</button>'
+          '💱 Transférer entre devises</button>' +
+        '<button class="btn vide" onclick="ouvrirComptage()">' +
+          '🧮 Compter la caisse</button>'
       : '');
 }
 
@@ -1139,6 +1141,147 @@ function validerTransfert() {
     if (b) { b.disabled = false; b.textContent = 'Enregistrer'; }
     var z = document.getElementById('tr-apercu');
     if (z) z.innerHTML = bloc(err.message, 'ko', '❌');
+  });
+}
+
+
+/**
+ * Compter les deux caisses et repartir d'une base vraie.
+ *
+ * Un comptage révèle deux choses qu'il ne faut pas mélanger : une
+ * RECLASSIFICATION (la valeur est bonne, elle est dans la mauvaise
+ * poche) et un VRAI ÉCART (de l'argent qui manque ou qui est là sans
+ * que les livres le sachent). La première ne coûte rien à personne ; le
+ * second déplace les parts de chaque associé.
+ *
+ * L'écran les sépare donc, et n'impute jamais le second sans un geste
+ * explicite.
+ */
+function ouvrirComptage() {
+  var c = (Etat.vue && Etat.vue.caisses) || {};
+  Cpt = { calcul: null };
+  modale('Compter la caisse',
+    '<div style="font-size:12.5px;color:var(--doux);line-height:1.5;' +
+      'margin-bottom:12px">Compte ce qu\'il y a vraiment, maintenant, ' +
+      'dans chaque devise. Les livres disent ' + usd(c.caisse_usd) +
+      ' et ' + htg(c.caisse_gdes) + '.</div>' +
+
+    '<label class="champ"><span>Dollars comptés</span>' +
+      '<input type="number" id="cp-usd" step="0.01" min="0" ' +
+      'inputmode="decimal" oninput="majComptage()"></label>' +
+
+    '<label class="champ"><span>Gourdes comptées</span>' +
+      '<input type="number" id="cp-gdes" step="1" min="0" ' +
+      'inputmode="decimal" oninput="majComptage()"></label>' +
+
+    '<label class="champ"><span>Taux de valorisation</span>' +
+      '<input type="number" id="cp-taux" step="0.01" min="0" ' +
+      'inputmode="decimal" value="' + (Number(c.taux_du_jour) || '') + '" ' +
+      'oninput="majComptage()"></label>' +
+
+    '<div id="cp-apercu"></div>' +
+    '<button class="btn" id="cp-go" onclick="calculerComptage()">Calculer</button>');
+}
+
+function majComptage() {
+  /* Toute frappe invalide le calcul précédent : confirmer un comptage
+     sur des chiffres qu'on vient de changer écrirait autre chose que ce
+     qui est affiché. */
+  Cpt.calcul = null;
+  var z = document.getElementById('cp-apercu');
+  if (z) z.innerHTML = '';
+  var b = document.getElementById('cp-go');
+  if (b) { b.textContent = 'Calculer'; b.setAttribute('onclick', 'calculerComptage()'); }
+}
+
+function calculerComptage() {
+  var brutUsd = String(document.getElementById('cp-usd').value).trim();
+  var brutGdes = String(document.getElementById('cp-gdes').value).trim();
+  var taux = Number(document.getElementById('cp-taux').value) || 0;
+
+  /* Un champ vide n'est PAS un comptage à zéro. Number('') vaut 0, et
+     0 >= 0 : la garde laissait donc passer un formulaire vierge, qui
+     aurait reclassé toute la caisse contre rien. On exige les deux
+     chiffres, et zéro reste une réponse valable si la poche est vide. */
+  if (brutUsd === '' || brutGdes === '') {
+    toast('Compte les deux caisses — mets 0 si une poche est vide.', 'ko');
+    return;
+  }
+  var usdC = Number(brutUsd);
+  var gdesC = Number(brutGdes);
+  if (!(usdC >= 0) || !(gdesC >= 0)) {
+    toast('Un comptage ne peut pas être négatif.', 'ko');
+    return;
+  }
+  if (taux <= 0) { toast('Entre le taux de valorisation.', 'ko'); return; }
+
+  var z = document.getElementById('cp-apercu');
+  z.innerHTML = chargement('Calcul…');
+
+  api('caisse_compter', { compte_usd: usdC, compte_gdes: gdesC, taux: taux })
+  .then(function (d) {
+    Cpt.calcul = { compte_usd: usdC, compte_gdes: gdesC, taux: taux };
+    var ecart = Number(d.ecart_reel_gdes) || 0;
+
+    z.innerHTML =
+      '<div class="carte serree" style="margin-bottom:10px">' +
+        '<div class="total"><span class="l">Reclassement</span><span>' +
+          (d.reclassement_usd > 0 ? '−' : '+') +
+          usd(Math.abs(d.reclassement_usd)) + ' · ' +
+          (d.reclassement_usd > 0 ? '+' : '−') +
+          htg(Math.abs(d.reclassement_gdes)) + '</span></div>' +
+        '<div class="total"><span class="l">Caisse dollars après</span><span>' +
+          usd(d.apres.usd) + '</span></div>' +
+        '<div class="total"><span class="l">Caisse gourdes après</span><span>' +
+          htg(d.apres.gdes) + '</span></div>' +
+      '</div>' +
+
+      bloc('Ce reclassement ne crée ni gain ni perte : la même valeur ' +
+           'change simplement de poche. Il passera toujours.', 'info', 'ℹ️') +
+
+      (Math.abs(ecart) >= 1
+        ? bloc('Il reste ' + (ecart > 0 ? 'un excédent de ' : 'un manque de ') +
+            htg(Math.abs(ecart)) + ' que le reclassement n\'explique pas. ' +
+            'Celui-là est un vrai ' + (ecart > 0 ? 'gain' : 'perte') +
+            ' : l\'imputer changera le bénéfice, donc la part de chaque ' +
+            'associé. Tu peux l\'enregistrer plus tard, après vérification.',
+            'attention', '⚠️')
+        : bloc('Rien ne manque : le comptage retombe exactement sur les ' +
+            'livres une fois le reclassement fait.', 'ok', '✅')) +
+
+      '<button class="btn" onclick="validerComptage(false)">' +
+        'Enregistrer le reclassement seul</button>' +
+
+      (Math.abs(ecart) >= 1
+        ? '<button class="btn vide" onclick="validerComptage(true)">' +
+          'Enregistrer AUSSI l\'écart de ' + htg(Math.abs(ecart)) + '</button>'
+        : '');
+
+    var b = document.getElementById('cp-go');
+    if (b) b.style.display = 'none';
+  })
+  .catch(function (err) { z.innerHTML = bloc(err.message, 'ko', '❌'); });
+}
+
+function validerComptage(imputer) {
+  if (!Cpt.calcul) { toast('Recalcule d\'abord.', 'ko'); return; }
+  var z = document.getElementById('cp-apercu');
+  z.innerHTML = chargement('Enregistrement…');
+
+  api('caisse_compter', {
+    compte_usd: Cpt.calcul.compte_usd,
+    compte_gdes: Cpt.calcul.compte_gdes,
+    taux: Cpt.calcul.taux,
+    confirme: true,
+    imputer_ecart: !!imputer
+  }).then(function (d) {
+    fermerModale();
+    toast(d.ecart_reel_non_impute
+      ? 'Reclassement enregistré. L\'écart reste à traiter.'
+      : 'Comptage enregistré.', 'ok');
+    ongletCaisse();
+  }).catch(function (err) {
+    z.innerHTML = bloc(err.message, 'ko', '❌');
   });
 }
 
@@ -2702,6 +2845,7 @@ function imprimerRegistre() {
 // ═══════════════════════════════════════════════════════════════════
 
 var Det = { etat: null, ouverte: null };
+var Cpt = { calcul: null };
 
 function ongletDettes() {
   poser(chargement('Lecture des dettes…'));
@@ -4029,7 +4173,7 @@ function validerCode() {
  * « inconnue », un écran vide, un champ qui ne s'enregistre pas. Cette
  * vérification transforme tout ça en une phrase claire.
  */
-var VERSION_ATTENDUE = '2026-11-29.1';
+var VERSION_ATTENDUE = '2026-11-29.2';
 
 function verifierVersion() {
   return api('diag').then(function (d) {
