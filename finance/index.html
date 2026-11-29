@@ -1446,6 +1446,10 @@ function ouvrirEtats() {
   api('etats_financiers', { debut: premierDuMois(), fin: aujourdhui() })
     .then(function (d) {
       var r = d.resultat, b = d.bilan;
+      /* La caisse par devise vient du tableau de bord : c'est elle qui
+         porte l'écart de conversion entre le bilan (coût historique) et
+         l'onglet Caisse (taux du jour). */
+      var c = (Etat.vue && Etat.vue.caisses) || null;
       var h = '<div style="font-size:13px;color:var(--doux);margin-bottom:12px">' +
         dateCourte(d.periode.debut) + ' → ' + dateCourte(d.periode.fin) + '</div>' +
 
@@ -1466,6 +1470,20 @@ function ouvrirEtats() {
         '<div class="titre-section">Bilan</div>' +
         '<div class="total"><span class="l">Trésorerie</span><span>' +
           htg(b.actif.tresorerie_gdes) + '</span></div>' +
+
+        /* Le bilan porte la trésorerie AU COÛT HISTORIQUE : chaque
+           dollar à son taux d'entrée. L'onglet Caisse, lui, affiche le
+           total au taux du jour. Les deux sont justes et ne donnent pas
+           le même chiffre — d'où la question « lequel est le bon ? »
+           devant deux écrans qui se contredisent en apparence. On pose
+           l'écart ici, à côté du chiffre qu'il explique. */
+        (c && Math.abs(Number(c.ecart_conversion_gdes) || 0) >= 1
+          ? '<div class="ligne" style="margin:2px 0 8px">' +
+            '<span class="l" style="font-size:12.5px">la même, au taux ' +
+              'du jour</span><span style="font-size:12.5px">' +
+              htg(b.actif.tresorerie_gdes + c.ecart_conversion_gdes) +
+            '</span></div>'
+          : '') +
         '<div class="total"><span class="l">Stock</span><span>' +
           htg(b.actif.stock_gdes) + '</span></div>' +
         '<div class="total"><span class="l">Immobilisations</span><span>' +
@@ -4216,7 +4234,7 @@ function validerCode() {
  * « inconnue », un écran vide, un champ qui ne s'enregistre pas. Cette
  * vérification transforme tout ça en une phrase claire.
  */
-var VERSION_ATTENDUE = '2026-11-29.5';
+var VERSION_ATTENDUE = '2026-11-29.6';
 
 function verifierVersion() {
   return api('diag').then(function (d) {
