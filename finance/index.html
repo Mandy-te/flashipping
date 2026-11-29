@@ -1280,6 +1280,30 @@ function calculerComptage() {
             'attention', '💱')
         : '') +
 
+      /* LE COMPTAGE DÉDUIT PLUTÔT QUE COMPTÉ.
+         Signature : le total compté retombe pile sur celui des livres.
+         Un comptage physique ne tombe jamais pile sur un chiffre
+         comptable. Quand ça arrive, c'est qu'on est parti du total pour
+         en déduire une des deux poches — et alors l'« écart » affiché
+         n'est que l'écart de conversion qui revient par la fenêtre, pas
+         un manque de caisse. Ça nous a coûté deux tours. */
+      (function () {
+        var cs = (Etat.vue && Etat.vue.caisses) || {};
+        var totalCompte = Number(d.compte.gdes) +
+                          Number(d.compte.usd) * Number(d.taux_du_jour || 0);
+        var colleAuxLivres = Number(cs.total_livres_gdes) &&
+          Math.abs(totalCompte - Number(cs.total_livres_gdes)) < 2;
+        return (colleAuxLivres && Math.abs(ecart) >= 1)
+          ? bloc('Ton comptage retombe exactement sur le total des livres ' +
+              '(' + htg(cs.total_livres_gdes) + '). Un comptage fait à la ' +
+              'main ne tombe jamais pile sur un chiffre comptable : si tu ' +
+              'as déduit une des deux poches du total au lieu de la ' +
+              'compter, l\'écart ci-dessous n\'est pas un manque, c\'est ' +
+              'l\'écart de conversion qui revient. Compte les billets ' +
+              'sans regarder l\'écran, puis recommence.', 'attention', '🧐')
+          : '';
+      })() +
+
       (Math.abs(ecart) >= 1
         ? bloc('Il reste ' + (ecart > 0 ? 'un excédent de ' : 'un manque de ') +
             htg(Math.abs(ecart)) + ' que le reclassement n\'explique pas, ' +
@@ -4234,7 +4258,7 @@ function validerCode() {
  * « inconnue », un écran vide, un champ qui ne s'enregistre pas. Cette
  * vérification transforme tout ça en une phrase claire.
  */
-var VERSION_ATTENDUE = '2026-11-29.6';
+var VERSION_ATTENDUE = '2026-11-29.7';
 
 function verifierVersion() {
   return api('diag').then(function (d) {
