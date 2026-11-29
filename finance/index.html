@@ -612,7 +612,14 @@ function e(s) {
 }
 function n2(v) { return (Math.round((Number(v) || 0) * 100) / 100).toFixed(2); }
 function n0(v) { return Math.round(Number(v) || 0).toLocaleString('fr-FR'); }
-function usd(v) { return n2(v) + ' $'; }
+/* « 70.00 $ » juste à côté de « 6 800 HTG » : deux séparateurs
+   décimaux sur le même écran. n2 reste en point pour les champs de
+   saisie, qu'un navigateur relit ; l'affichage, lui, suit le pays. */
+function usd(v) {
+  return (Math.round((Number(v) || 0) * 100) / 100).toLocaleString('fr-FR', {
+    minimumFractionDigits: 2, maximumFractionDigits: 2
+  }) + ' $';
+}
 function htg(v) { return n0(v) + ' HTG'; }
 function pct(v) { return (Math.round((Number(v) || 0) * 100) / 100) + ' %'; }
 
@@ -984,6 +991,137 @@ function changerUrl() {
 //  ONGLET CAISSE
 // ═══════════════════════════════════════════════════════════════════
 
+/**
+ * Les deux poches et leur total.
+ *
+ * Le total se lit de deux façons, et elles divergent dès que le taux
+ * bouge : au coût des livres (chaque dollar figé au taux de son jour)
+ * ou à la valeur d'aujourd'hui. On affiche la valeur du jour, parce que
+ * c'est la réponse à « qu'est-ce que j'ai en caisse », et on signale
+ * l'écart quand il existe — un total qui change sans qu'aucune
+ * opération n'ait eu lieu doit s'expliquer.
+ */
+function blocCaisses(c) {
+  var ecart = Number(c.ecart_conversion_gdes) || 0;
+  var peut = Etat.user && Etat.user.droits && Etat.user.droits.saisir_finance;
+
+  return '<div class="titre-section">CAISSE</div>' +
+    '<div class="stats" style="margin-bottom:10px">' +
+      /* En entier, jamais abrégé. « 16 k » ne se vérifie pas contre un
+         tiroir, et la tuile « trésorerie » juste au-dessus affichait
+         déjà « 16 k » pour un autre chiffre — 15 900 contre 16 250. */
+      '<div class="stat"><div class="v" style="font-size:17px">' +
+        usd(c.caisse_usd) + '</div>' +
+        '<div class="l">en dollars</div></div>' +
+      '<div class="stat"><div class="v" style="font-size:17px">' +
+        n0(c.caisse_gdes) + '</div>' +
+        '<div class="l">en gourdes</div></div>' +
+      '<div class="stat"><div class="v" style="font-size:17px">' +
+        n0(c.total_aujourdhui_gdes) + '</div>' +
+        '<div class="l">total au taux ' + n0(c.taux_du_jour) + '</div></div>' +
+    '</div>' +
+
+    (Math.abs(ecart) >= 1
+      ? bloc('Les ' + usd(c.caisse_usd) + ' en caisse sont entrés pour ' +
+          htg(c.usd_en_gdes_livres) + ' aux livres, et en valent ' +
+          htg(c.usd_en_gdes_aujourdhui) + ' au taux du jour, soit ' +
+          (ecart > 0 ? '+' : '−') + htg(Math.abs(ecart)) +
+          '. Ce n\'est ni un gain ni une perte tant que ces dollars ne ' +
+          'sont pas changés : l\'écart suit le taux, pas une opération.',
+          'info', '💱')
+      : '') +
+
+    (peut
+      ? '<button class="btn vide" onclick="ouvrirTransfert()">' +
+        '💱 Transférer entre devises</button>'
+      : '');
+}
+
+
+/**
+ * Changer une poche contre l'autre, au taux réellement obtenu.
+ *
+ * Le taux est saisi, jamais déduit : celui de la banque ou du cambiste
+ * n'est pas celui des paramètres, et c'est le vrai qui doit figurer
+ * dans les livres.
+ */
+function ouvrirTransfert() {
+  var c = (Etat.vue && Etat.vue.caisses) || {};
+  modale('Transférer entre devises',
+    '<label class="champ"><span>De</span>' +
+      '<select id="tr-de" onchange="majApercuTransfert()">' +
+        '<option value="USD">Dollars — ' + usd(c.caisse_usd) + ' en caisse</option>' +
+        '<option value="Gourdes">Gourdes — ' + htg(c.caisse_gdes) + ' en caisse</option>' +
+      '</select></label>' +
+
+    '<label class="champ"><span id="tr-lib">Montant à changer ($)</span>' +
+      '<input type="number" id="tr-montant" step="0.01" min="0" ' +
+      'inputmode="decimal" oninput="majApercuTransfert()"></label>' +
+
+    '<label class="champ"><span>Taux obtenu (Gdes pour 1 $)</span>' +
+      '<input type="number" id="tr-taux" step="0.01" min="0" ' +
+      'inputmode="decimal" value="' + (Number(c.taux_du_jour) || '') + '" ' +
+      'oninput="majApercuTransfert()"></label>' +
+    '<div style="font-size:12px;color:var(--doux);margin:-6px 0 10px">' +
+      'Saisis le taux que tu as vraiment obtenu, pas celui des paramètres.</div>' +
+
+    '<div id="tr-apercu"></div>' +
+
+    '<label class="champ"><span>Note (facultatif)</span>' +
+      '<input type="text" id="tr-note" placeholder="Banque, cambiste…"></label>' +
+
+    '<button class="btn" id="tr-ok" onclick="validerTransfert()">Enregistrer</button>');
+  majApercuTransfert();
+}
+
+function majApercuTransfert() {
+  var de = (document.getElementById('tr-de') || {}).value || 'USD';
+  var m = Number((document.getElementById('tr-montant') || {}).value) || 0;
+  var taux = Number((document.getElementById('tr-taux') || {}).value) || 0;
+  var lib = document.getElementById('tr-lib');
+  var z = document.getElementById('tr-apercu');
+  if (lib) lib.textContent = 'Montant à changer (' + (de === 'USD' ? '$' : 'Gdes') + ')';
+  if (!z) return;
+
+  if (m <= 0 || taux <= 0) { z.innerHTML = ''; return; }
+
+  var recu = de === 'USD' ? m * taux : m / taux;
+  z.innerHTML = '<div class="total gros"><span class="l">Tu recevras</span><span>' +
+    (de === 'USD' ? htg(recu) : usd(recu)) + '</span></div>' +
+    '<div style="font-size:12px;color:var(--doux);margin-bottom:10px">' +
+    'Un transfert ne crée ni bénéfice ni perte : la même valeur change ' +
+    'simplement de poche.</div>';
+}
+
+function validerTransfert() {
+  var de = document.getElementById('tr-de').value;
+  var m = Number(document.getElementById('tr-montant').value) || 0;
+  var taux = Number(document.getElementById('tr-taux').value) || 0;
+
+  if (m <= 0) { toast('Entre un montant.', 'ko'); return; }
+  if (taux <= 0) { toast('Entre le taux obtenu.', 'ko'); return; }
+
+  var b = document.getElementById('tr-ok');
+  if (b) { b.disabled = true; b.textContent = 'Enregistrement…'; }
+
+  api('transfert_devise', {
+    devise_source: de,
+    devise_cible: de === 'USD' ? 'Gourdes' : 'USD',
+    montant_saisi: m,
+    taux_applique: taux,
+    note: document.getElementById('tr-note').value
+  }).then(function (d) {
+    fermerModale();
+    toast(d.message, 'ok');
+    ongletCaisse();
+  }).catch(function (err) {
+    if (b) { b.disabled = false; b.textContent = 'Enregistrer'; }
+    var z = document.getElementById('tr-apercu');
+    if (z) z.innerHTML = bloc(err.message, 'ko', '❌');
+  });
+}
+
+
 function ongletCaisse() {
   poser(chargement('Calcul des soldes…'));
 
@@ -1006,10 +1144,21 @@ function ongletCaisse() {
           court(d.total_charges_gdes !== undefined
                   ? d.total_charges_gdes : d.total_depenses_gdes) +
           '</div><div class="l">charges</div></div>' +
+        /* « aux livres » depuis que le bloc CAISSE donne aussi le total
+           au taux du jour : deux chiffres voisins mais différents
+           (15 900 et 16 250) laissaient croire à une erreur. L'écart
+           est expliqué juste en dessous. */
         (d.tresorerie_gdes !== undefined
           ? '<div class="stat"><div class="v">' + court(d.tresorerie_gdes) +
-            '</div><div class="l">trésorerie</div></div>' : '') +
+            '</div><div class="l">trésorerie aux livres</div></div>' : '') +
       '</div>';
+
+    /* LES TROIS SOLDES.
+       Un chiffre unique en gourdes répond à « combien vaut ma caisse »,
+       jamais à « ai-je assez de dollars pour payer ça ». Les deux
+       poches sont comptées séparément, chacune dans sa devise, et le
+       total converti au taux du jour. */
+    if (d.caisses) h += blocCaisses(d.caisses);
 
     if (d.depuis_cloture) {
       h += bloc('Ces chiffres repartent de la clôture du ' +
@@ -3859,7 +4008,7 @@ function validerCode() {
  * « inconnue », un écran vide, un champ qui ne s'enregistre pas. Cette
  * vérification transforme tout ça en une phrase claire.
  */
-var VERSION_ATTENDUE = '2026-11-28.1';
+var VERSION_ATTENDUE = '2026-11-29.1';
 
 function verifierVersion() {
   return api('diag').then(function (d) {

@@ -4229,9 +4229,23 @@ function rendreLivraison() {
     '<div class="carte">' +
       '<div id="lv-totaux">' + blocTotaux() + '</div>' +
 
-      '<label class="champ" style="margin:14px 0 4px"><span>Montant encaissé ($)</span>' +
-        '<input type="number" id="lv-paye" step="0.5" min="0" inputmode="decimal" ' +
-        'value="' + e(payeVal) + '" placeholder="' + n2(t.net) + '" ' +
+      /* La devise d'abord, le montant ensuite — et les gourdes par
+         défaut, parce que c'est ce que le client sort de sa poche.
+         Jusqu'ici le champ ne prenait que des dollars : l'écran
+         annonçait la somme en gourdes au taux d'achat, l'agent
+         convertissait de tête, et la ligne partait marquée « USD »
+         donc reconvertie au taux de vente. Cinq gourdes par dollar à
+         chaque livraison, toujours dans le même sens. */
+      '<label class="champ" style="margin:14px 0 4px"><span>Le client paie en</span>' +
+        '<select id="lv-devise" onchange="basculerDeviseLivraison()">' +
+          '<option value="Gourdes" selected>Gourdes (HTG)</option>' +
+          '<option value="USD">Dollars (USD)</option>' +
+        '</select></label>' +
+
+      '<label class="champ" style="margin:0 0 4px">' +
+        '<span id="lv-libelle">' + e(libelleEncaisse()) + '</span>' +
+        '<input type="number" id="lv-paye" step="1" min="0" inputmode="decimal" ' +
+        'value="' + e(payeVal) + '" placeholder="' + e(placeholderEncaisse(t)) + '" ' +
         'oninput="majResteLivraison()"></label>' +
       '<div class="rangee-btn" style="margin-bottom:10px">' +
         '<button class="btn vide petit" onclick="payerEnEntier()">Payé en entier</button>' +
@@ -4333,13 +4347,18 @@ function majTotauxSeuls() {
 
   var champ = document.getElementById('lv-paye');
   if (champ) {
-    champ.placeholder = n2(t.net);
+    /* Le plafond s'exprime dans la devise affichée : comparer des
+       gourdes saisies à un net en dollars raboterait tout paiement. */
+    var plafond = netDansLaDevise(t);
+    champ.placeholder = placeholderEncaisse(t);
+    var lib = document.getElementById('lv-libelle');
+    if (lib) lib.textContent = libelleEncaisse();
     /* On ne corrige QUE vers le bas. Un agent qui a saisi un paiement
        partiel garde son chiffre ; mais un montant devenu supérieur au
        net — typiquement celui qu'avait écrit « Payé en entier » avant
        la remise — ferait réclamer plus que dû. */
-    if (champ.value !== '' && Number(champ.value) > t.net) {
-      champ.value = t.net;
+    if (champ.value !== '' && Number(champ.value) > plafond) {
+      champ.value = plafond;
     }
   }
 
@@ -4349,10 +4368,71 @@ function majTotauxSeuls() {
 /* Le montant du moment, pas celui d'il y a trois frappes.
    Ce bouton portait la valeur en dur, figée au rendu de l'écran :
    accorder une remise ensuite ne la changeait plus. */
+/* Sans taux connu, on ne devine pas : convertir au hasard fabriquerait
+   l'écart qu'on cherche justement à supprimer. On retombe alors sur les
+   dollars, en le disant. */
+function tauxLivraison() {
+  var t = Livr.prep ? Number(Livr.prep.taux) : 0;
+  return t > 0 ? t : 0;
+}
+
+function livraisonEnGourdes() {
+  var s = document.getElementById('lv-devise');
+  return (!s || s.value === 'Gourdes') && tauxLivraison() > 0;
+}
+
+function libelleEncaisse() {
+  return livraisonEnGourdes()
+    ? 'Montant encaissé (Gdes) — taux ' + n0(tauxLivraison())
+    : 'Montant encaissé ($)';
+}
+
+function placeholderEncaisse(t) {
+  return livraisonEnGourdes()
+    ? String(Math.round(t.net * tauxLivraison()))
+    : n2(t.net);
+}
+
+/** Le net à payer, exprimé dans la devise choisie. */
+function netDansLaDevise(t) {
+  return livraisonEnGourdes()
+    ? Math.round(t.net * tauxLivraison())
+    : Math.round(t.net * 100) / 100;
+}
+
+/**
+ * Changer de devise reremplit le champ avec le net EXACT dans cette
+ * devise. Laisser un montant en dollars sous une étiquette « Gdes »
+ * serait le genre de détail qu'on ne remarque qu'en comptant la caisse,
+ * le soir.
+ */
+function basculerDeviseLivraison() {
+  var sel = document.getElementById('lv-devise');
+  var champ = document.getElementById('lv-paye');
+  var lib = document.getElementById('lv-libelle');
+  if (!champ) return;
+
+  if (sel && sel.value === 'Gourdes' && !tauxLivraison()) {
+    sel.value = 'USD';
+    toast('Taux du jour inconnu — saisie en dollars.', 'ko');
+  }
+
+  var t = totauxLivraison();
+  var gdes = livraisonEnGourdes();
+  if (lib) lib.textContent = libelleEncaisse();
+  champ.step = gdes ? '1' : '0.5';
+  champ.placeholder = placeholderEncaisse(t);
+  if (champ.value !== '') champ.value = netDansLaDevise(t);
+
+  majResteLivraison();
+  champ.focus();
+  champ.select();
+}
+
 function payerEnEntier() {
   var champ = document.getElementById('lv-paye');
   if (!champ) return;
-  champ.value = totauxLivraison().net;
+  champ.value = netDansLaDevise(totauxLivraison());
   majResteLivraison();
 }
 
@@ -4361,8 +4441,15 @@ function majResteLivraison() {
   var champ = document.getElementById('lv-paye');
   var z = document.getElementById('lv-reste');
   if (!z) return;
+
+  /* Le champ porte maintenant des gourdes ou des dollars selon le
+     choix. Le reste dû, lui, se raisonne toujours en dollars : c'est la
+     devise de la facture. */
+  var gdes = livraisonEnGourdes();
   var saisi = champ.value;
-  var paye = saisi === '' ? t.net : Number(saisi) || 0;
+  var paye = saisi === ''
+    ? t.net
+    : (gdes ? (Number(saisi) || 0) / tauxLivraison() : Number(saisi) || 0);
   if (paye > t.net) paye = t.net;
   var reste = Math.round((t.net - paye) * 100) / 100;
 
@@ -4381,14 +4468,23 @@ function validerLivraison() {
   if (!t.nb) { toast('Coche au moins un colis.', 'ko'); return; }
 
   var trackings = Object.keys(Livr.coches).filter(function (k) { return Livr.coches[k]; });
+  var gdes = livraisonEnGourdes();
   var saisi = document.getElementById('lv-paye').value;
-  var paye = saisi === '' ? t.net : Number(saisi) || 0;
+
+  /* Ce qui est saisi est dans la devise choisie. On garde les deux
+     formes : le montant tendu, qui part tel quel pour que le tiroir et
+     le journal disent la même chose, et son équivalent en dollars, qui
+     est la devise de la facture. */
+  var payeSaisi = saisi === '' ? netDansLaDevise(t) : Number(saisi) || 0;
+  var paye = gdes ? payeSaisi / tauxLivraison() : payeSaisi;
+
   /* Le serveur plafonne déjà au net — c'est lui qui fait foi. On
      plafonne quand même ici pour que les deux côtés racontent la même
      chose : un écran qui annonce 20,25 $ encaissés sur une facture de
      19 $ est un écart que personne ne saura expliquer au comptoir. */
-  if (paye < 0) paye = 0;
-  if (paye > t.net) paye = t.net;
+  if (paye < 0) { paye = 0; payeSaisi = 0; }
+  if (paye > t.net) { paye = t.net; payeSaisi = netDansLaDevise(t); }
+  paye = Math.round(paye * 100) / 100;
 
   var b = document.getElementById('lv-btn');
   b.disabled = true; b.textContent = 'Facturation…';
@@ -4403,6 +4499,8 @@ function validerLivraison() {
     })),
     remise_usd: t.remise || 0,
     montant_paye_usd: paye,
+    devise: gdes ? 'Gourdes' : 'USD',
+    montant_paye_saisi: payeSaisi,
     methode: document.getElementById('lv-methode').value
   }).then(function (f) {
     bip();
@@ -4806,7 +4904,7 @@ function sectionStock(titre, bloc2, icone) {
  * « inconnue », un écran vide, un champ qui ne s'enregistre pas. Cette
  * vérification transforme tout ça en une phrase claire.
  */
-var VERSION_ATTENDUE = '2026-11-28.1';
+var VERSION_ATTENDUE = '2026-11-29.1';
 
 function verifierVersion() {
   return api('diag').then(function (d) {
