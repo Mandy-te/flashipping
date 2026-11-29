@@ -1174,10 +1174,27 @@ function ouvrirComptage() {
       '<input type="number" id="cp-gdes" step="1" min="0" ' +
       'inputmode="decimal" oninput="majComptage()"></label>' +
 
+    /* Le taux des LIVRES, pas celui du jour.
+       Un reclassement défait une erreur d'étiquette : il déplace de la
+       valeur DÉJÀ enregistrée. La valoriser au cours d'aujourd'hui
+       réinjecte l'écart de conversion dans ce qui ressemble alors à un
+       manque de caisse. Sur des données réelles : 178 gourdes de vrai
+       manque annoncées comme 3 669. */
     '<label class="champ"><span>Taux de valorisation</span>' +
       '<input type="number" id="cp-taux" step="0.01" min="0" ' +
-      'inputmode="decimal" value="' + (Number(c.taux_du_jour) || '') + '" ' +
+      'inputmode="decimal" value="' +
+      (Number(c.taux_livres_usd) || Number(c.taux_du_jour) || '') + '" ' +
       'oninput="majComptage()"></label>' +
+    '<div style="font-size:12px;color:var(--doux);margin:-6px 0 10px;' +
+      'line-height:1.45">' +
+      (Number(c.taux_livres_usd)
+        ? 'Proposé : ' + n2(c.taux_livres_usd) + ', le taux moyen auquel ' +
+          'tes dollars sont entrés. C\'est celui qu\'il faut pour défaire ' +
+          'une erreur d\'étiquette. Mettre celui du jour (' +
+          n0(c.taux_du_jour) + ') ferait passer l\'écart de conversion ' +
+          'pour un manque de caisse.'
+        : 'Le taux auquel valoriser les dollars reclassés.') +
+      '</div>' +
 
     '<div id="cp-apercu"></div>' +
     '<button class="btn" id="cp-go" onclick="calculerComptage()">Calculer</button>');
@@ -1233,7 +1250,7 @@ function calculerComptage() {
         '<div class="total"><span class="l">Tu as compté</span><span>' +
           usd(d.compte.usd) + ' · ' + htg(d.compte.gdes) + '</span></div>' +
         '<div class="total"><span class="l">Reclassement au taux ' +
-          n0(d.taux) + '</span><span>' +
+          n2(d.taux) + '</span><span>' +
           (d.reclassement_usd > 0 ? '−' : '+') +
           usd(Math.abs(d.reclassement_usd)) + ' · ' +
           (d.reclassement_usd > 0 ? '+' : '−') +
@@ -1249,6 +1266,19 @@ function calculerComptage() {
 
       bloc('Ce reclassement ne crée ni gain ni perte : la même valeur ' +
            'change simplement de poche. Il passera toujours.', 'info', 'ℹ️') +
+
+      /* Si le taux retenu n'est pas celui des livres, une partie de
+         l'« écart » n'en est pas un : c'est la réévaluation des
+         dollars. Mieux vaut le dire que de laisser imputer une perte
+         qui n'existe pas. */
+      (d.taux_livres_usd && Math.abs(d.taux - d.taux_livres_usd) > 0.01
+        ? bloc('Tu valorises à ' + n2(d.taux) + ' alors que ces dollars ' +
+            'sont entrés à ' + n2(d.taux_livres_usd) + ' en moyenne. ' +
+            'Une partie de l\'écart ci-dessous n\'est donc pas un manque ' +
+            'de caisse mais la réévaluation de tes dollars. Repasse au ' +
+            'taux des livres pour ne voir que le vrai écart.',
+            'attention', '💱')
+        : '') +
 
       (Math.abs(ecart) >= 1
         ? bloc('Il reste ' + (ecart > 0 ? 'un excédent de ' : 'un manque de ') +
@@ -4186,7 +4216,7 @@ function validerCode() {
  * « inconnue », un écran vide, un champ qui ne s'enregistre pas. Cette
  * vérification transforme tout ça en une phrase claire.
  */
-var VERSION_ATTENDUE = '2026-11-29.3';
+var VERSION_ATTENDUE = '2026-11-29.4';
 
 function verifierVersion() {
   return api('diag').then(function (d) {
