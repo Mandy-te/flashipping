@@ -2840,6 +2840,25 @@ function ouvrirDetail(tracking) {
                            facture_id: c.facture_id || '' })).replace(/'/g, '&#39;') +
         ')">📍 Changer la destination</button>';
     }
+    /* CHANGER LE CLIENT.
+       colisAttribuer_ sait réattribuer depuis toujours : il lit
+       l'ancien client, le note au journal, refuse si le colis est
+       facturé ou livré. Mais l'app ne l'offrait que depuis l'écran
+       « à identifier », donc uniquement pour un colis anonyme. Un colis
+       saisi sur le mauvais client — un doublon de fiche, par exemple —
+       restait verrouillé sur lui. */
+    if (Etat.user && Etat.user.droits && Etat.user.droits.attribuer_colis &&
+        (Number(c.rang_statut) || 0) < RANG_LIVRE_) {
+      h += '<button class="btn vide" onclick="ouvrirClientColis(' +
+        e(JSON.stringify({ tracking: c.tracking_number,
+                           client_id: cl.client_id || c.client_id || '',
+                           client_nom: cl.nom_complet || '',
+                           code_client: cl.code_client || '',
+                           facture_id: c.facture_id || '',
+                           destination: c.agence_destination })).replace(/'/g, '&#39;') +
+        ')">👤 Changer le client</button>';
+    }
+
     if (peutAntidater()) {
       h += '<button class="btn vide" onclick="ouvrirDateColis(' +
         e(JSON.stringify({
@@ -3245,6 +3264,156 @@ function validerDestinationColis(tracking) {
  * Seules les étapes réellement atteintes sont proposées : dater une
  * étape que le colis n'a pas passée écrirait qu'il y est passé.
  */
+// ═══════════════════════════════════════════════════════════════════
+//  CHANGER LE CLIENT D'UN COLIS
+// ═══════════════════════════════════════════════════════════════════
+
+/**
+ * Rattacher un colis au bon client.
+ *
+ * Arrive quand un client a deux fiches — une créée au comptoir, une
+ * créée par lui en ligne — et que le colis a été saisi sur la mauvaise.
+ *
+ * Tant que le colis n'est ni facturé ni livré, le propriétaire se
+ * corrige. Après, non : une facture porte un nom et un numéro, et un
+ * colis remis à quelqu'un l'a été à quelqu'un. Le serveur refuse les
+ * deux cas ; on les dit ici plutôt que de laisser l'erreur venir de
+ * loin.
+ */
+/* Doit valoir ce que RANG_LIVRE vaut côté serveur. Si les deux
+   divergent, le bouton s'affiche sur un colis livré — et le serveur le
+   refuse avec son message, qu'on lit déjà. L'écran se trompe, les
+   livres non. */
+var RANG_LIVRE_ = 6;
+
+var ClientColis = { cible: null, colis: null };
+
+function ouvrirClientColis(c) {
+  ClientColis = { cible: null, colis: c };
+
+  var agences = (Etat.ref && Etat.ref.agences || [])
+    .filter(function (a) { return a.agence_id !== 'AG00'; });
+
+  modale('Changer le client',
+    '<div class="carte serree" style="margin-bottom:12px">' +
+      '<div style="font-size:12.5px;color:var(--doux)">Colis</div>' +
+      '<div style="font-weight:700">' + e(c.tracking) + '</div>' +
+      '<div style="font-size:12.5px;color:var(--doux);margin-top:6px">' +
+        'Actuellement au nom de</div>' +
+      '<div style="font-weight:700">' + e(c.client_nom || '(aucun)') +
+        (c.code_client ? ' <span style="color:var(--doux);font-weight:400">· ' +
+          e(c.code_client) + '</span>' : '') + '</div>' +
+    '</div>' +
+
+    (c.facture_id
+      ? bloc('Ce colis est déjà facturé (' + e(c.facture_id) + '). La facture ' +
+             'porte le nom du client actuel : il faut l\'annuler avant de ' +
+             'changer le propriétaire.', 'attention', '⚠️')
+      : bloc('Le changement est tracé au journal du colis, avec l\'ancien ' +
+             'client et ton nom.', 'info', 'ℹ️')) +
+
+    '<label class="champ"><span>Nouveau client</span>' +
+      '<input type="text" id="cc-cli" placeholder="Nom, code ou téléphone" ' +
+      'autocomplete="off" oninput="chercherClientColis()"></label>' +
+    '<div id="cc-sugg"></div><div id="cc-choisi"></div>' +
+
+    '<label class="champ"><span>Agence de livraison</span><select id="cc-dest">' +
+      '<option value="">— celle du nouveau client —</option>' +
+      agences.map(function (a) {
+        return '<option value="' + e(a.agence_id) + '"' +
+          (a.agence_id === c.destination ? ' selected' : '') + '>' +
+          e(a.ville) + '</option>';
+      }).join('') + '</select>' +
+      '<span style="font-size:12px;color:var(--doux);font-weight:400;display:block;' +
+      'margin-top:5px">Si la destination change, le colis repartira en camion ' +
+      'au prochain scan — il ne saute pas d\'étape.</span></label>' +
+
+    '<div id="cc-res"></div>' +
+    '<button class="btn vert" id="cc-btn" onclick="validerClientColis()">' +
+      'Enregistrer</button>');
+  setTimeout(function () {
+    var z = document.getElementById('cc-cli'); if (z) z.focus();
+  }, 220);
+}
+
+var minuteurCC = null;
+function chercherClientColis() {
+  clearTimeout(minuteurCC);
+  var q = document.getElementById('cc-cli').value.trim();
+  var z = document.getElementById('cc-sugg');
+  if (q.length < 2) { z.innerHTML = ''; return; }
+
+  minuteurCC = setTimeout(function () {
+    api('client_chercher', { q: q }).then(function (liste) {
+      var actuel = ClientColis.colis ? String(ClientColis.colis.client_id) : '';
+      liste = liste.filter(function (c) { return c.client_id !== 'CL0000'; });
+      if (!liste.length) {
+        z.innerHTML = bloc('Aucun client trouvé.', 'info', '🔍');
+        return;
+      }
+      z.innerHTML = '<div class="suggestions">' + liste.map(function (c) {
+        /* La fiche actuelle reste visible mais ne se choisit pas :
+           la masquer ferait croire qu'elle n'existe pas, alors que
+           c'est justement le doublon qu'on cherche à quitter. */
+        var meme = String(c.client_id) === actuel;
+        return '<button' + (meme ? ' disabled style="opacity:.5"' : '') +
+          (meme ? '' : ' onclick="choisirClientColis(' +
+            e(JSON.stringify(c)).replace(/'/g, '&#39;') + ')"') +
+          '><b>' + e(c.nom_complet) + '</b> <span style="color:var(--doux)">' +
+          e(c.code_client) + '</span>' + (meme ? ' — fiche actuelle' : '') +
+          '<div style="font-size:12px;color:var(--doux)">' +
+          e(villeAgence(c.agence_id)) + '</div></button>';
+      }).join('') + '</div>';
+    }).catch(function (err) { z.innerHTML = bloc(err.message, 'ko', '❌'); });
+  }, 330);
+}
+
+function choisirClientColis(c) {
+  ClientColis.cible = c;
+  document.getElementById('cc-sugg').innerHTML = '';
+  document.getElementById('cc-cli').value = c.nom_complet;
+  document.getElementById('cc-choisi').innerHTML =
+    '<div class="msg ok" style="margin-top:-4px"><span class="ic">👤</span><span>' +
+    e(c.nom_complet) + ' · ' + e(c.code_client) + '</span></div>';
+  var d = document.getElementById('cc-dest');
+  if (d && c.agence_id) d.value = c.agence_id;
+}
+
+function validerClientColis() {
+  var res = document.getElementById('cc-res');
+  var b = document.getElementById('cc-btn');
+  if (!ClientColis.cible) {
+    res.innerHTML = bloc('Choisis le client à qui ce colis appartient.', 'ko', '⚠️');
+    return;
+  }
+
+  b.disabled = true; b.textContent = 'Enregistrement…';
+  var ancien = ClientColis.colis.client_nom || 'l\'ancienne fiche';
+
+  api('colis_attribuer', {
+    trackings: JSON.stringify([ClientColis.colis.tracking]),
+    client_id: ClientColis.cible.client_id,
+    agence_destination: document.getElementById('cc-dest').value
+  }).then(function (d) {
+    /* Le serveur répond en lot : un colis demandé peut revenir refusé
+       sans que l'appel échoue. Sans cette lecture, un refus
+       s'afficherait comme un succès. */
+    if (d.nb_refuses) {
+      b.disabled = false; b.textContent = 'Enregistrer';
+      res.innerHTML = bloc(d.refuses[0].erreur, 'ko', '❌');
+      return;
+    }
+    fermerModale();
+    bip();
+    toast('Colis transféré de ' + ancien + ' à ' + d.client.nom_complet + '.', 'ok');
+    if (typeof ouvrirDetail === 'function') ouvrirDetail(ClientColis.colis.tracking);
+  }).catch(function (err) {
+    b.disabled = false; b.textContent = 'Enregistrer';
+    res.innerHTML = bloc(err.message, 'ko', '❌');
+  });
+}
+
+
 function ouvrirDateColis(c) {
   var rang = Number(c.rang_statut || 0);
   var etapes = (Etat.ref && Etat.ref.statuts || []).filter(function (s) {
@@ -4904,7 +5073,7 @@ function sectionStock(titre, bloc2, icone) {
  * « inconnue », un écran vide, un champ qui ne s'enregistre pas. Cette
  * vérification transforme tout ça en une phrase claire.
  */
-var VERSION_ATTENDUE = '2026-11-30.1';
+var VERSION_ATTENDUE = '2026-11-30.2';
 
 function verifierVersion() {
   return api('diag').then(function (d) {
