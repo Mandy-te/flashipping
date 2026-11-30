@@ -1491,6 +1491,21 @@ function ouvrirEtats() {
         '<div class="total"><span class="l">Marge</span><b>' +
           n2(r.marge_pct) + ' %</b></div>' +
 
+        /* L'AVERTISSEMENT D'INVENTAIRE, ICI AUSSI.
+           Le coût des ventes vaut « stock d'ouverture + achats − stock
+           de clôture ». Si l'inventaire est plus ancien qu'un achat de
+           lot, tout ce qui a été acheté depuis est compté comme livré,
+           faute d'un comptage qui dise le contraire — et le résultat
+           tombe d'autant.
+           Le serveur le détecte depuis octobre, et le Journal l'affiche.
+           Mais pas CET écran, qui est justement celui qu'on montre en
+           réunion. Un résultat annoncé sans son avertissement se lit
+           comme un fait. */
+        (r.cout_des_ventes && r.cout_des_ventes.fiable === false &&
+         r.cout_des_ventes.anomalie
+          ? bloc(r.cout_des_ventes.anomalie, 'attention', '⚠️')
+          : '') +
+
         '<div class="titre-section">Bilan</div>' +
         '<div class="total"><span class="l">Trésorerie</span><span>' +
           htg(b.actif.tresorerie_gdes) + '</span></div>' +
@@ -4258,7 +4273,7 @@ function validerCode() {
  * « inconnue », un écran vide, un champ qui ne s'enregistre pas. Cette
  * vérification transforme tout ça en une phrase claire.
  */
-var VERSION_ATTENDUE = '2026-11-29.7';
+var VERSION_ATTENDUE = '2026-11-30.1';
 
 function verifierVersion() {
   return api('diag').then(function (d) {
