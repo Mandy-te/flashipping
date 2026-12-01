@@ -618,6 +618,13 @@ function n0(v) { return Math.round(Number(v) || 0).toLocaleString('fr-FR'); }
 /* Un coût à la livre se multiplie par des centaines de livres :
    l'arrondir à la gourde à l'affichage donne « 122 » pour 121,97 et
    fait douter de l'addition. Les taux gardent leurs centimes. */
+/* Un poids se lit au dixième de livre, et avec la virgule comme le
+   reste de l'écran — « 60.70 lb » à côté de « 7 405 HTG » jure. */
+function lb(v) {
+  return (Math.round((Number(v) || 0) * 10) / 10)
+    .toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + ' lb';
+}
+
 function htgPrecis(v) {
   return (Math.round((Number(v) || 0) * 100) / 100).toLocaleString('fr-FR', {
     minimumFractionDigits: 2, maximumFractionDigits: 2
@@ -3902,7 +3909,8 @@ function blocValeurStock(d) {
 
   return '<div class="carte serree" style="margin-bottom:10px">' +
       '<div class="total"><span class="l">Colis pas encore livrés</span><span>' +
-        st.nb_colis + '</span></div>' +
+        st.nb_colis + (st.livres ? ' · ' + lb(st.livres) : '') +
+        '</span></div>' +
       '<div class="total gros"><span class="l">Ce qu\'ils ont coûté</span><span>' +
         htg(st.cout_gdes) + '</span></div>' +
     '</div>' +
@@ -3938,6 +3946,26 @@ function blocValeurStock(d) {
       '<div class="stat"><div class="v" style="font-size:17px">' +
         n0(di.marge_gdes) + '</div><div class="l">marge à venir</div></div>' +
     '</div>' +
+
+    /* UNE MARGE NÉGATIVE NE DOIT PAS RESTER UNE PETITE CASE GRISE.
+       Livrer ces colis coûterait plus cher qu'ils ne rapportent. Soit
+       le prix client est trop bas, soit le coût est mal estimé — et les
+       deux prix à la livre côte à côte disent lequel. */
+    (di.marge_gdes < 0
+      ? bloc('Ces colis te feraient PERDRE ' + htg(Math.abs(di.marge_gdes)) +
+          ' à la livraison : ils ont coûté ' + htg(di.cout_gdes) +
+          ' et ne rapporteront que ' + htg(di.vente_gdes) + '. ' +
+          (di.cout_livre && di.recette_livre
+            ? 'Soit ' + htgPrecis(di.cout_livre) + ' la livre contre ' +
+              htgPrecis(di.recette_livre) + ' facturés. '
+            : '') +
+          (d.methode === 'moyenne'
+            ? 'Vérifie d\'abord les poids de ces colis : le coût est estimé ' +
+              'au poids, donc un poids trop élevé gonfle le coût. Si les ' +
+              'poids sont bons, c\'est le prix qui est trop bas.'
+            : 'Vérifie le prix facturé sur ces colis.'),
+          'attention', '📉')
+      : '') +
 
     bloc('Ces ' + usd(di.vente_usd) + ' (' + htg(di.vente_gdes) + ' au taux ' +
          n0(d.taux) + ') ne sont pas encore à toi : ils le deviendront à la ' +
@@ -4439,7 +4467,7 @@ function validerCode() {
  * « inconnue », un écran vide, un champ qui ne s'enregistre pas. Cette
  * vérification transforme tout ça en une phrase claire.
  */
-var VERSION_ATTENDUE = '2026-12-01.3';
+var VERSION_ATTENDUE = '2026-12-01.4';
 
 function verifierVersion() {
   return api('diag').then(function (d) {
