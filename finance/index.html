@@ -615,6 +615,15 @@ function n0(v) { return Math.round(Number(v) || 0).toLocaleString('fr-FR'); }
 /* « 70.00 $ » juste à côté de « 6 800 HTG » : deux séparateurs
    décimaux sur le même écran. n2 reste en point pour les champs de
    saisie, qu'un navigateur relit ; l'affichage, lui, suit le pays. */
+/* Un coût à la livre se multiplie par des centaines de livres :
+   l'arrondir à la gourde à l'affichage donne « 122 » pour 121,97 et
+   fait douter de l'addition. Les taux gardent leurs centimes. */
+function htgPrecis(v) {
+  return (Math.round((Number(v) || 0) * 100) / 100).toLocaleString('fr-FR', {
+    minimumFractionDigits: 2, maximumFractionDigits: 2
+  }) + ' HTG';
+}
+
 function usd(v) {
   return (Math.round((Number(v) || 0) * 100) / 100).toLocaleString('fr-FR', {
     minimumFractionDigits: 2, maximumFractionDigits: 2
@@ -3898,14 +3907,27 @@ function blocValeurStock(d) {
         htg(st.cout_gdes) + '</span></div>' +
     '</div>' +
 
-    (d.complet
-      ? '<button class="btn" onclick="enregistrerInventaireCalcule()">' +
-        '📦 Enregistrer ' + htg(st.cout_gdes) + ' comme inventaire</button>'
-      : bloc(d.nb_sans_cout + ' colis ne sont rattachés à aucun lot chiffrable : ' +
-          'leur coût manque dans ce total, qui est donc trop bas. Rattache ' +
-          'les dépenses de lot avec leur lot_id avant d\'enregistrer. ' +
-          (d.sans_cout.length ? 'Par exemple : ' + e(d.sans_cout.slice(0, 5).join(', ')) + '.' : ''),
-          'attention', '⚠️')) +
+    /* Trois cas, et un seul interdit d'enregistrer.
+       Un inventaire approché vaut mieux qu'un inventaire à zéro — à
+       condition de dire qu'il est approché, et sur quelle base. */
+    (d.methode === 'moyenne'
+      ? bloc(d.nb_estimes + ' colis sur ' + st.nb_colis + ' ne sont rattachés à ' +
+          'aucun lot. Leur coût est estimé au coût moyen de ' +
+          htgPrecis(d.moyenne.cout_livre) + ' la livre — soit ' +
+          htg(d.moyenne.achats_gdes) + ' d\'achats de stock répartis sur ' +
+          n0(d.moyenne.livres) + ' livres passées. C\'est une moyenne, pas le ' +
+          'coût réel de ces colis-là : elle ignore qu\'un colis parti en ' +
+          'succursale a coûté plus cher. Pour le coût exact, ouvre un lot par ' +
+          'expédition et saisis ses dépenses avec son lot_id.',
+          'attention', '📐')
+      : '') +
+
+    (d.methode === 'aucune'
+      ? bloc('Impossible de chiffrer ce stock : aucun lot, et aucun poids ' +
+          'pour calculer une moyenne. Il n\'y a rien à enregistrer tant ' +
+          'que les colis n\'ont pas de poids.', 'ko', '⚠️')
+      : '<button class="btn" onclick="enregistrerInventaireCalcule()">' +
+        '📦 Enregistrer ' + htg(st.cout_gdes) + ' comme inventaire</button>') +
 
     '<div class="titre-section">DISPONIBLES EN BOUTIQUE</div>' +
     '<div class="stats" style="margin-bottom:10px">' +
@@ -3948,7 +3970,7 @@ function blocValeurStock(d) {
  */
 function enregistrerInventaireCalcule() {
   var d = Stk.data;
-  if (!d || !d.complet) { toast('Stock incomplet.', 'ko'); return; }
+  if (!d || !d.chiffrable) { toast('Stock non chiffrable.', 'ko'); return; }
 
   modale('Enregistrer l\'inventaire',
     '<div class="carte serree" style="margin-bottom:12px">' +
@@ -3962,10 +3984,18 @@ function enregistrerInventaireCalcule() {
          'juste si chaque colis marqué disponible est bien sur l\'étagère. ' +
          'Si tu as un doute, compte d\'abord.', 'attention', '📋') +
 
+    (d.methode === 'moyenne'
+      ? bloc('Et le coût est estimé à la moyenne de ' + htgPrecis(d.moyenne.cout_livre) +
+             ' la livre, faute de lots. La note le consignera.', 'info', '📐')
+      : '') +
+
     '<label class="champ"><span>Date de l\'inventaire</span>' +
       '<input type="date" id="iv-date" value="' + aujourdhui() + '"></label>' +
     '<label class="champ"><span>Note</span>' +
-      '<input type="text" id="iv-note" value="Calculé d\'après les statuts"></label>' +
+      '<input type="text" id="iv-note" value="' +
+      (d.methode === 'moyenne'
+        ? 'Statuts · coût moyen ' + n2(d.moyenne.cout_livre) + ' Gdes/lb'
+        : 'Calculé d\'après les statuts et les lots') + '"></label>' +
     '<div id="iv-res"></div>' +
     '<button class="btn" id="iv-btn" onclick="validerInventaireCalcule()">' +
       'Enregistrer</button>');
@@ -4409,7 +4439,7 @@ function validerCode() {
  * « inconnue », un écran vide, un champ qui ne s'enregistre pas. Cette
  * vérification transforme tout ça en une phrase claire.
  */
-var VERSION_ATTENDUE = '2026-12-01.2';
+var VERSION_ATTENDUE = '2026-12-01.3';
 
 function verifierVersion() {
   return api('diag').then(function (d) {
