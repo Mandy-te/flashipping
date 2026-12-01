@@ -3923,11 +3923,28 @@ function blocValeurStock(d) {
           'aucun lot. Leur coût est estimé au coût moyen de ' +
           htgPrecis(d.moyenne.cout_livre) + ' la livre — soit ' +
           htg(d.moyenne.achats_gdes) + ' d\'achats de stock répartis sur ' +
-          n0(d.moyenne.livres) + ' livres passées. C\'est une moyenne, pas le ' +
-          'coût réel de ces colis-là : elle ignore qu\'un colis parti en ' +
-          'succursale a coûté plus cher. Pour le coût exact, ouvre un lot par ' +
-          'expédition et saisis ses dépenses avec son lot_id.',
+          n0(d.moyenne.livres) + ' livres, pour ' + n0(d.moyenne.nb_colis) +
+          ' colis' +
+          (d.moyenne.nb_sans_poids
+            ? ' dont ' + n0(d.moyenne.nb_sans_poids) + ' SANS POIDS'
+            : '') + '. ' +
+          'C\'est une moyenne, pas le coût réel de ces colis-là : elle ignore ' +
+          'qu\'un colis parti en succursale a coûté plus cher. Pour le coût ' +
+          'exact, ouvre un lot par expédition et saisis ses dépenses avec son ' +
+          'lot_id.',
           'attention', '📐')
+      : '') +
+
+    /* UN DÉNOMINATEUR TROP PETIT CASSE TOUT.
+       Chaque colis sans poids sort du diviseur et gonfle le coût à la
+       livre de tous les autres. Le signe qui ne trompe pas : un coût
+       au-dessus du prix facturé. */
+    (d.methode === 'moyenne' && d.moyenne.nb_sans_poids > 0
+      ? bloc(n0(d.moyenne.nb_sans_poids) + ' colis sur ' + n0(d.moyenne.nb_colis) +
+          ' n\'ont pas de poids enregistré. Ils ne comptent donc pas dans les ' +
+          n0(d.moyenne.livres) + ' livres qui servent de diviseur, ce qui ' +
+          'gonfle le coût à la livre de tous les autres. Tant que ces poids ' +
+          'manquent, cette estimation est trop haute.', 'ko', '⚖️')
       : '') +
 
     (d.methode === 'aucune'
@@ -4017,6 +4034,17 @@ function enregistrerInventaireCalcule() {
              ' la livre, faute de lots. La note le consignera.', 'info', '📐')
       : '') +
 
+    /* La valeur reste modifiable. L'estimation est un point de départ,
+       pas un verdict : quand on connaît mieux son stock que la moyenne
+       ne le sait — du vieux stock, des poids manquants — on corrige. */
+    '<label class="champ"><span>Valeur retenue (HTG)</span>' +
+      '<input type="number" id="iv-valeur" step="1" min="0" inputmode="decimal" ' +
+      'value="' + (Math.round(d.stock.cout_gdes * 100) / 100) + '" ' +
+      'oninput="majNoteInventaire()"></label>' +
+    '<div style="font-size:12px;color:var(--doux);margin:-6px 0 10px">' +
+      'Calculé : ' + htg(d.stock.cout_gdes) + '. Change-le si tu sais mieux.' +
+    '</div>' +
+
     '<label class="champ"><span>Date de l\'inventaire</span>' +
       '<input type="date" id="iv-date" value="' + aujourdhui() + '"></label>' +
     '<label class="champ"><span>Note</span>' +
@@ -4029,15 +4057,38 @@ function enregistrerInventaireCalcule() {
       'Enregistrer</button>');
 }
 
+/* Si le chiffre est corrigé à la main, la note doit le dire : dans six
+   mois, « coût moyen 792 Gdes/lb » sur un montant qui n'en vient pas
+   serait un mensonge tranquille. */
+function majNoteInventaire() {
+  var d = Stk.data;
+  var champ = document.getElementById('iv-valeur');
+  var note = document.getElementById('iv-note');
+  if (!d || !champ || !note) return;
+  var modifie = Math.abs(Number(champ.value) - d.stock.cout_gdes) > 0.5;
+  note.value = modifie
+    ? 'Valeur saisie à la main'
+    : (d.methode === 'moyenne'
+        ? 'Statuts · coût moyen ' + n2(d.moyenne.cout_livre) + ' Gdes/lb'
+        : 'Calculé d\'après les statuts et les lots');
+}
+
 function validerInventaireCalcule() {
   var d = Stk.data;
   var b = document.getElementById('iv-btn');
   var z = document.getElementById('iv-res');
   b.disabled = true; b.textContent = 'Enregistrement…';
 
+  var brut = String(document.getElementById('iv-valeur').value).trim();
+  if (brut === '' || !(Number(brut) >= 0)) {
+    b.disabled = false; b.textContent = 'Enregistrer';
+    z.innerHTML = bloc('Entre une valeur.', 'ko', '⚠️');
+    return;
+  }
+
   api('enregistrer_stock', {
     date: document.getElementById('iv-date').value,
-    valeur_stock_gdes: d.stock.cout_gdes,
+    valeur_stock_gdes: Number(brut),
     nb_colis: d.stock.nb_colis,
     note: document.getElementById('iv-note').value
   }).then(function (r) {
@@ -4467,7 +4518,7 @@ function validerCode() {
  * « inconnue », un écran vide, un champ qui ne s'enregistre pas. Cette
  * vérification transforme tout ça en une phrase claire.
  */
-var VERSION_ATTENDUE = '2026-12-01.4';
+var VERSION_ATTENDUE = '2026-12-01.5';
 
 function verifierVersion() {
   return api('diag').then(function (d) {
