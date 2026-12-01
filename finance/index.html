@@ -3851,11 +3851,147 @@ function ongletCloture() {
       '<button class="btn" onclick="preparerCloture()">Préparer la clôture</button>' +
     '</div>' +
     '<div id="cl-prep"></div>' +
+    '<div class="titre-section">STOCK AVANT CLÔTURE</div>' +
+    '<div id="cl-stock">' + chargement('Lecture du stock…') + '</div>' +
     '<div class="titre-section">Clôtures passées</div>' +
     '<div id="cl-liste">' + chargement() + '</div>'
   );
   chargerClotures();
+  chargerValeurStock();
 }
+
+// ═══════════════════════════════════════════════════════════════════
+//  CE QUE VAUT LE STOCK
+// ═══════════════════════════════════════════════════════════════════
+
+/**
+ * Deux chiffres qu'il ne faut pas confondre.
+ *
+ *  CE QU'IL A COÛTÉ — transport compris, réparti à la livre sur chaque
+ *  segment traversé. C'est lui, et lui seul, qui va à l'inventaire.
+ *
+ *  CE QU'IL RAPPORTERA — ce que les clients paieront. Une information,
+ *  pas une ligne de bilan : tant qu'ils n'ont pas payé, ce n'est pas un
+ *  actif. L'inscrire à l'inventaire ferait apparaître un bénéfice avant
+ *  la livraison, et le ferait disparaître le jour où elle a lieu.
+ */
+var Stk = { data: null };
+
+function chargerValeurStock() {
+  api('stock_valeur').then(function (d) {
+    Stk.data = d;
+    var z = document.getElementById('cl-stock');
+    if (z) z.innerHTML = blocValeurStock(d);
+  }).catch(function (err) {
+    var z = document.getElementById('cl-stock');
+    if (z) z.innerHTML = bloc(err.message, 'ko', '❌');
+  });
+}
+
+function blocValeurStock(d) {
+  var st = d.stock, di = d.disponibles;
+
+  return '<div class="carte serree" style="margin-bottom:10px">' +
+      '<div class="total"><span class="l">Colis pas encore livrés</span><span>' +
+        st.nb_colis + '</span></div>' +
+      '<div class="total gros"><span class="l">Ce qu\'ils ont coûté</span><span>' +
+        htg(st.cout_gdes) + '</span></div>' +
+    '</div>' +
+
+    (d.complet
+      ? '<button class="btn" onclick="enregistrerInventaireCalcule()">' +
+        '📦 Enregistrer ' + htg(st.cout_gdes) + ' comme inventaire</button>'
+      : bloc(d.nb_sans_cout + ' colis ne sont rattachés à aucun lot chiffrable : ' +
+          'leur coût manque dans ce total, qui est donc trop bas. Rattache ' +
+          'les dépenses de lot avec leur lot_id avant d\'enregistrer. ' +
+          (d.sans_cout.length ? 'Par exemple : ' + e(d.sans_cout.slice(0, 5).join(', ')) + '.' : ''),
+          'attention', '⚠️')) +
+
+    '<div class="titre-section">DISPONIBLES EN BOUTIQUE</div>' +
+    '<div class="stats" style="margin-bottom:10px">' +
+      '<div class="stat"><div class="v">' + di.nb_colis + '</div>' +
+        '<div class="l">colis</div></div>' +
+      '<div class="stat"><div class="v" style="font-size:17px">' +
+        usd(di.vente_usd) + '</div><div class="l">à encaisser</div></div>' +
+      '<div class="stat"><div class="v" style="font-size:17px">' +
+        n0(di.marge_gdes) + '</div><div class="l">marge à venir</div></div>' +
+    '</div>' +
+
+    bloc('Ces ' + usd(di.vente_usd) + ' (' + htg(di.vente_gdes) + ' au taux ' +
+         n0(d.taux) + ') ne sont pas encore à toi : ils le deviendront à la ' +
+         'remise. Seul le coût, ' + htg(di.cout_gdes) + ', est au bilan.',
+         'info', 'ℹ️') +
+
+    (di.par_agence.length
+      ? '<div class="carte serree">' +
+        di.par_agence.map(function (a) {
+          return '<div class="total"><span class="l">' + e(a.ville) +
+            ' · ' + a.nb + ' colis</span><span>' + usd(a.vente_usd) + '</span></div>';
+        }).join('') + '</div>'
+      : '') +
+
+    (d.nb_sans_prix
+      ? bloc(d.nb_sans_prix + ' colis disponibles n\'ont pas de prix : ils ' +
+          'comptent pour zéro dans « à encaisser ». ' +
+          (d.sans_prix.length ? e(d.sans_prix.slice(0, 5).join(', ')) + '.' : ''),
+          'attention', '💲')
+      : '');
+}
+
+/**
+ * Enregistrer l'inventaire sans être à la boutique.
+ *
+ * Légitime seulement si les statuts sont à jour : un colis marqué
+ * « disponible » est censé être physiquement sur l'étagère. La note le
+ * consigne, pour qu'on sache plus tard que ce comptage venait des
+ * statuts et non d'une main qui a touché les colis.
+ */
+function enregistrerInventaireCalcule() {
+  var d = Stk.data;
+  if (!d || !d.complet) { toast('Stock incomplet.', 'ko'); return; }
+
+  modale('Enregistrer l\'inventaire',
+    '<div class="carte serree" style="margin-bottom:12px">' +
+      '<div class="total"><span class="l">Colis en stock</span><span>' +
+        d.stock.nb_colis + '</span></div>' +
+      '<div class="total gros"><span class="l">Valeur</span><span>' +
+        htg(d.stock.cout_gdes) + '</span></div>' +
+    '</div>' +
+
+    bloc('Ce chiffre vient des STATUTS, pas d\'un comptage physique. Il est ' +
+         'juste si chaque colis marqué disponible est bien sur l\'étagère. ' +
+         'Si tu as un doute, compte d\'abord.', 'attention', '📋') +
+
+    '<label class="champ"><span>Date de l\'inventaire</span>' +
+      '<input type="date" id="iv-date" value="' + aujourdhui() + '"></label>' +
+    '<label class="champ"><span>Note</span>' +
+      '<input type="text" id="iv-note" value="Calculé d\'après les statuts"></label>' +
+    '<div id="iv-res"></div>' +
+    '<button class="btn" id="iv-btn" onclick="validerInventaireCalcule()">' +
+      'Enregistrer</button>');
+}
+
+function validerInventaireCalcule() {
+  var d = Stk.data;
+  var b = document.getElementById('iv-btn');
+  var z = document.getElementById('iv-res');
+  b.disabled = true; b.textContent = 'Enregistrement…';
+
+  api('enregistrer_stock', {
+    date: document.getElementById('iv-date').value,
+    valeur_stock_gdes: d.stock.cout_gdes,
+    nb_colis: d.stock.nb_colis,
+    note: document.getElementById('iv-note').value
+  }).then(function (r) {
+    fermerModale();
+    toast(r.message || 'Inventaire enregistré.', 'ok');
+    ongletCloture();
+  }).catch(function (err) {
+    b.disabled = false; b.textContent = 'Enregistrer';
+    z.innerHTML = bloc(err.message, 'ko', '❌');
+  });
+}
+
 
 function chargerClotures() {
   api('clotures').then(function (liste) {
@@ -4273,7 +4409,7 @@ function validerCode() {
  * « inconnue », un écran vide, un champ qui ne s'enregistre pas. Cette
  * vérification transforme tout ça en une phrase claire.
  */
-var VERSION_ATTENDUE = '2026-11-30.2';
+var VERSION_ATTENDUE = '2026-12-01.1';
 
 function verifierVersion() {
   return api('diag').then(function (d) {
