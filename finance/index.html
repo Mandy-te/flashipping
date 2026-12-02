@@ -3991,6 +3991,34 @@ function blocValeurStock(d) {
              'étaient encore sur l\'étagère ce jour-là.', 'info', '📅')
       : '') +
 
+    /* « 11 colis » quand on en compte 8 sur l'étagère : le chiffre a
+       l'air faux et on n'ose pas clôturer dessus. Il ne l'est pas — il
+       compte aussi ce qui était en route, et ce qui est parti depuis.
+       Le dire vaut mieux que le laisser deviner. */
+    (d.repartition && d.stock.nb_colis !== d.repartition.sur_etagere.nb
+      ? '<div class="carte serree" style="margin-bottom:10px">' +
+          '<div class="total"><span class="l">Sur l\'étagère</span><span>' +
+            d.repartition.sur_etagere.nb + '</span></div>' +
+          (d.repartition.en_route.nb
+            ? '<div class="total"><span class="l">Encore en route</span><span>' +
+              d.repartition.en_route.nb + '</span></div>' : '') +
+          (d.repartition.livres_depuis.nb
+            ? '<div class="total"><span class="l">Livrés depuis le ' +
+              dateCourte(Stk.date) + '</span><span>' +
+              d.repartition.livres_depuis.nb + '</span></div>' : '') +
+        '</div>' +
+        bloc('Tu comptes ' + d.repartition.sur_etagere.nb + ' colis en boutique et ' +
+             'l\'écran en annonce ' + d.stock.nb_colis + ' : les autres sont du stock ' +
+             'aussi. ' +
+             (d.repartition.en_route.nb
+               ? d.repartition.en_route.nb + ' étaient encore en route — payés, ' +
+                 'donc à toi. ' : '') +
+             (d.repartition.livres_depuis.nb
+               ? d.repartition.livres_depuis.nb + ' sont partis après le ' +
+                 dateCourte(Stk.date) + ' — ils étaient sur l\'étagère ce jour-là. '
+               : ''), 'info', '🔎')
+      : '') +
+
     '<div class="carte serree" style="margin-bottom:10px">' +
       '<div class="total"><span class="l">Colis pas encore livrés' +
         (Stk.date ? ' au ' + dateCourte(Stk.date) : '') + '</span><span>' +
@@ -4115,8 +4143,29 @@ function enregistrerInventaireCalcule() {
          'Si tu as un doute, compte d\'abord.', 'attention', '📋') +
 
     (d.methode === 'moyenne'
-      ? bloc('Et le coût est estimé à la moyenne de ' + htgPrecis(d.moyenne.cout_livre) +
-             ' la livre, faute de lots. La note le consignera.', 'info', '📐')
+      ? bloc('Le coût est estimé à la moyenne de ' + htgPrecis(d.moyenne.cout_livre) +
+             ' la livre, faute de lots. Cette moyenne divise TOUTES les ' +
+             'dépenses marquées « entrée stock » par TOUTES les livres ' +
+             'enregistrées : si des dépenses sont rattachées à des colis qui ' +
+             'ne sont pas dans la base, elle monte sans raison. Compare-la à ' +
+             'ce que tu paies vraiment à la livre.', 'info', '📐')
+      : '') +
+
+    /* LE COÛT À LA LIVRE SE SAISIT.
+       Sur des données réelles, la moyenne donnait 792 Gdes/lb contre
+       675 facturés : un stock qui perdrait de l'argent avant même
+       d'être livré. Le vrai coût, lui, il le connaît — Boxpaq plus le
+       transport du lot. Tant qu'aucun lot n'existe, c'est son chiffre
+       qui doit primer, pas une moyenne qu'on sait fausse. */
+    (d.methode === 'moyenne' && d.stock.livres > 0
+      ? '<label class="champ"><span>Coût à la livre retenu (HTG)</span>' +
+          '<input type="number" id="iv-livre" step="0.01" min="0" ' +
+          'inputmode="decimal" value="' + n2(d.moyenne.cout_livre) + '" ' +
+          'oninput="majValeurDepuisLivre()"></label>' +
+        '<div style="font-size:12px;color:var(--doux);margin:-6px 0 10px">' +
+          '× ' + lb(d.stock.livres) + ' en stock. Moyenne calculée : ' +
+          htgPrecis(d.moyenne.cout_livre) + '/lb.' +
+        '</div>'
       : '') +
 
     /* La valeur reste modifiable. L'estimation est un point de départ,
@@ -4150,6 +4199,19 @@ function enregistrerInventaireCalcule() {
       'Enregistrer</button>');
 }
 
+/* Saisir un coût à la livre recalcule la valeur, et la note garde le
+   taux employé : un montant sans son taux n'est pas refaisable. */
+function majValeurDepuisLivre() {
+  var d = Stk.data;
+  var cl = document.getElementById('iv-livre');
+  var val = document.getElementById('iv-valeur');
+  if (!d || !cl || !val) return;
+  var taux = Number(cl.value);
+  if (!(taux >= 0)) return;
+  val.value = Math.round(taux * d.stock.livres * 100) / 100;
+  majNoteInventaire();
+}
+
 /* Si le chiffre est corrigé à la main, la note doit le dire : dans six
    mois, « coût moyen 792 Gdes/lb » sur un montant qui n'en vient pas
    serait un mensonge tranquille. */
@@ -4159,11 +4221,21 @@ function majNoteInventaire() {
   var note = document.getElementById('iv-note');
   if (!d || !champ || !note) return;
   var modifie = Math.abs(Number(champ.value) - d.stock.cout_gdes) > 0.5;
-  note.value = modifie
-    ? 'Valeur saisie à la main'
-    : (d.methode === 'moyenne'
-        ? 'Statuts · coût moyen ' + n2(d.moyenne.cout_livre) + ' Gdes/lb'
-        : 'Calculé d\'après les statuts et les lots');
+
+  /* Trois origines possibles, trois notes différentes. Un inventaire
+     qu'on ne peut pas refaire dans six mois ne vaut rien. */
+  var cl = document.getElementById('iv-livre');
+  var parLivre = cl && d.stock.livres > 0 &&
+    Math.abs(Number(champ.value) - Number(cl.value) * d.stock.livres) < 1 &&
+    Math.abs(Number(cl.value) - d.moyenne.cout_livre) > 0.005;
+
+  note.value = parLivre
+    ? 'Coût retenu ' + n2(cl.value) + ' Gdes/lb × ' + n2(d.stock.livres) + ' lb'
+    : (modifie
+        ? 'Valeur saisie à la main'
+        : (d.methode === 'moyenne'
+            ? 'Statuts · coût moyen ' + n2(d.moyenne.cout_livre) + ' Gdes/lb'
+            : 'Calculé d\'après les statuts et les lots'));
 }
 
 function validerInventaireCalcule() {
@@ -4612,7 +4684,7 @@ function validerCode() {
  * « inconnue », un écran vide, un champ qui ne s'enregistre pas. Cette
  * vérification transforme tout ça en une phrase claire.
  */
-var VERSION_ATTENDUE = '2026-12-02.1';
+var VERSION_ATTENDUE = '2026-12-02.2';
 
 function verifierVersion() {
   return api('diag').then(function (d) {
