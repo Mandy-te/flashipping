@@ -1585,6 +1585,38 @@ function ouvrirEtats() {
 
 var Saisie = { type: 'depense' };
 
+/**
+ * Les lots ouverts, dans le sélecteur de la dépense.
+ *
+ * Chargés après coup plutôt qu'avant : le formulaire doit s'afficher
+ * tout de suite, et une liste de lots qui tarde ne doit pas retenir la
+ * saisie d'une dépense ordinaire. S'il n'y en a aucun, le champ
+ * disparaît au lieu de proposer une liste vide.
+ */
+function remplirLotsDepense() {
+  var sel = document.getElementById('dp-lot');
+  if (!sel) return;
+
+  api('lot_lister', { statut: 'ouvert' }).then(function (liste) {
+    if (!liste || !liste.length) {
+      var champ = sel.closest ? sel.closest('.champ') : null;
+      if (champ) champ.style.display = 'none';
+      return;
+    }
+    sel.innerHTML = '<option value="">— aucun —</option>' +
+      liste.map(function (l) {
+        return '<option value="' + e(l.lot_id) + '">' +
+          e(l.origine || '?') + (l.destination ? ' → ' + e(l.destination) : '') +
+          ' · ' + l.nb_colis + ' colis · ' + e(l.lot_id) + '</option>';
+      }).join('');
+  }).catch(function () {
+    /* Un lot qu'on ne peut pas lister ne doit pas empêcher d'enregistrer
+       une dépense : on retire le champ, sans bruit. */
+    var champ = sel.closest ? sel.closest('.champ') : null;
+    if (champ) champ.style.display = 'none';
+  });
+}
+
 function ongletSaisie() {
   poser(
     '<div class="segments">' +
@@ -1843,9 +1875,23 @@ function formDepense() {
       'en marchandise. Il ne réduit donc pas le bénéfice tant qu\'il n\'est pas ' +
       'vendu.</span></label>' +
 
+    /* LE LOT. C'est lui qui transforme une dépense de transport en coût
+       de revient : les frais rattachés à un lot se répartissent sur les
+       livres qu'il transporte, et chaque colis porte alors sa part.
+       Sans ça, on ne sait que faire une moyenne sur tout. */
+    '<label class="champ"><span>Rattacher à un lot <span style="font-weight:400">' +
+      '— pour les frais de transport</span></span>' +
+      '<select id="dp-lot"><option value="">— aucun —</option></select>' +
+      '<span style="font-size:12px;color:var(--doux);font-weight:400;display:block;' +
+      'margin-top:5px">Un frais rattaché à un lot se répartit sur ses colis, au ' +
+      'poids. C\'est ce qui donne le coût réel d\'un colis plutôt qu\'une ' +
+      'moyenne.</span></label>' +
+
     '<div id="dp-res"></div>' +
     '<button class="btn" id="dp-btn" onclick="validerDepense()">Enregistrer la dépense</button>' +
   '</div>';
+
+  setTimeout(remplirLotsDepense, 0);
 }
 
 function validerDepense() {
@@ -1864,7 +1910,8 @@ function validerDepense() {
     montant_saisi: montant,
     devise_saisie: document.getElementById('dp-devise').value,
     date: document.getElementById('dp-date').value,
-    entree_stock: document.getElementById('dp-stock').value
+    entree_stock: document.getElementById('dp-stock').value,
+    lot_id: (document.getElementById('dp-lot') || {}).value || ''
   };
   var taux = document.getElementById('dp-taux').value;
   if (taux) p.taux_applique = taux;
@@ -4518,7 +4565,7 @@ function validerCode() {
  * « inconnue », un écran vide, un champ qui ne s'enregistre pas. Cette
  * vérification transforme tout ça en une phrase claire.
  */
-var VERSION_ATTENDUE = '2026-12-01.5';
+var VERSION_ATTENDUE = '2026-12-01.6';
 
 function verifierVersion() {
   return api('diag').then(function (d) {
