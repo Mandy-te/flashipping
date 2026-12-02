@@ -13,7 +13,7 @@
       franchement et l'application met l'écriture en file d'attente.
    ═══════════════════════════════════════════════════════════════════ */
 
-var VERSION = 'fls-fin-v28';
+var VERSION = 'fls-fin-v29';
 var COQUILLE = [
   './',
   './index.html',

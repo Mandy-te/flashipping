@@ -3898,6 +3898,18 @@ function ouvrirAppelFonds() {
 //  ONGLET CLÔTURE
 // ═══════════════════════════════════════════════════════════════════
 
+/* La période choisie survit aux redessins. Enregistrer un inventaire
+   redessine l'onglet : sans ça, « du 1er au 30 novembre » redevenait
+   « du 1er au 2 décembre » sans prévenir, et la clôture suivante
+   portait sur deux jours. */
+var Cloture = { debut: null, fin: null };
+function retenirPeriode() {
+  var d = document.getElementById('cl-debut');
+  var f = document.getElementById('cl-fin');
+  if (d) Cloture.debut = d.value;
+  if (f) Cloture.fin = f.value;
+}
+
 function ongletCloture() {
   poser(
     bloc('Clôturer fige une période : le bénéfice est réparti entre les ' +
@@ -3907,9 +3919,11 @@ function ongletCloture() {
     '<div class="carte">' +
       '<div class="duo">' +
         '<label class="champ"><span>Du</span><input type="date" id="cl-debut" ' +
-          'value="' + premierDuMois() + '"></label>' +
+          'value="' + (Cloture.debut || premierDuMois()) + '" ' +
+          'onchange="retenirPeriode()"></label>' +
         '<label class="champ"><span>Au</span><input type="date" id="cl-fin" ' +
-          'value="' + aujourdhui() + '"></label>' +
+          'value="' + (Cloture.fin || aujourdhui()) + '" ' +
+          'onchange="retenirPeriode();chargerValeurStock()"></label>' +
       '</div>' +
       '<button class="btn" onclick="preparerCloture()">Préparer la clôture</button>' +
     '</div>' +
@@ -3938,10 +3952,27 @@ function ongletCloture() {
  *  actif. L'inscrire à l'inventaire ferait apparaître un bénéfice avant
  *  la livraison, et le ferait disparaître le jour où elle a lieu.
  */
-var Stk = { data: null };
+var Stk = { data: null, date: null };
+
+/**
+ * « En stock » se lit à une date.
+ *
+ * Quand on clôture novembre le 2 décembre, le stock qui compte est
+ * celui du 30 novembre — colis livrés le 1er décembre inclus, ils
+ * étaient encore sur l'étagère. Le panneau suit donc la date de fin
+ * de la période qu'on clôture, pas la date du jour.
+ */
+function dateStockVoulue() {
+  var champ = document.getElementById('cl-fin');
+  var f = champ ? String(champ.value || '').trim() : '';
+  if (!f || f >= aujourdhui()) return null;   /* aujourd'hui : pas de plafond */
+  return f;
+}
 
 function chargerValeurStock() {
-  api('stock_valeur').then(function (d) {
+  var d8 = dateStockVoulue();
+  Stk.date = d8;
+  api('stock_valeur', d8 ? { date_max: d8 } : {}).then(function (d) {
     Stk.data = d;
     var z = document.getElementById('cl-stock');
     if (z) z.innerHTML = blocValeurStock(d);
@@ -3954,8 +3985,15 @@ function chargerValeurStock() {
 function blocValeurStock(d) {
   var st = d.stock, di = d.disponibles;
 
-  return '<div class="carte serree" style="margin-bottom:10px">' +
-      '<div class="total"><span class="l">Colis pas encore livrés</span><span>' +
+  return (Stk.date
+      ? bloc('Stock arrêté au ' + dateCourte(Stk.date) + ', pas aujourd\'hui : ' +
+             'les colis livrés après cette date y sont comptés, puisqu\'ils ' +
+             'étaient encore sur l\'étagère ce jour-là.', 'info', '📅')
+      : '') +
+
+    '<div class="carte serree" style="margin-bottom:10px">' +
+      '<div class="total"><span class="l">Colis pas encore livrés' +
+        (Stk.date ? ' au ' + dateCourte(Stk.date) : '') + '</span><span>' +
         st.nb_colis + (st.livres ? ' · ' + lb(st.livres) : '') +
         '</span></div>' +
       '<div class="total gros"><span class="l">Ce qu\'ils ont coûté</span><span>' +
@@ -4092,8 +4130,16 @@ function enregistrerInventaireCalcule() {
       'Calculé : ' + htg(d.stock.cout_gdes) + '. Change-le si tu sais mieux.' +
     '</div>' +
 
+    /* Un inventaire daté du 2 décembre ne clôture pas novembre : le
+       serveur chercherait le dernier comptage antérieur au 30 et
+       retomberait sur un vieux chiffre. La date suit donc la période. */
     '<label class="champ"><span>Date de l\'inventaire</span>' +
-      '<input type="date" id="iv-date" value="' + aujourdhui() + '"></label>' +
+      '<input type="date" id="iv-date" value="' + (Stk.date || aujourdhui()) + '"></label>' +
+    (Stk.date
+      ? '<div style="font-size:12px;color:var(--doux);margin:-6px 0 10px">' +
+        'Daté du ' + dateCourte(Stk.date) + ', la fin de la période que tu clôtures.' +
+        '</div>'
+      : '') +
     '<label class="champ"><span>Note</span>' +
       '<input type="text" id="iv-note" value="' +
       (d.methode === 'moyenne'
@@ -4170,6 +4216,7 @@ function chargerClotures() {
 }
 
 function preparerCloture() {
+  retenirPeriode();
   var debut = document.getElementById('cl-debut').value;
   var fin = document.getElementById('cl-fin').value;
   var z = document.getElementById('cl-prep');
@@ -4565,7 +4612,7 @@ function validerCode() {
  * « inconnue », un écran vide, un champ qui ne s'enregistre pas. Cette
  * vérification transforme tout ça en une phrase claire.
  */
-var VERSION_ATTENDUE = '2026-12-01.6';
+var VERSION_ATTENDUE = '2026-12-02.1';
 
 function verifierVersion() {
   return api('diag').then(function (d) {
