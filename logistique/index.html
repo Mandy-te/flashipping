@@ -713,6 +713,13 @@ function e(s) {
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 function n2(v) { return (Math.round((Number(v) || 0) * 100) / 100).toFixed(2); }
+/* La date locale du téléphone, pas l'UTC : toISOString() nous a déjà
+   décalés d'un jour une fois. */
+function aujourdhui() {
+  var d = new Date();
+  return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) +
+         '-' + ('0' + d.getDate()).slice(-2);
+}
 function lb(v) {
   return (Math.round((Number(v) || 0) * 10) / 10)
     .toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + ' lb';
