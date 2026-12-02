@@ -713,6 +713,11 @@ function e(s) {
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 function n2(v) { return (Math.round((Number(v) || 0) * 100) / 100).toFixed(2); }
+function lb(v) {
+  return (Math.round((Number(v) || 0) * 10) / 10)
+    .toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + ' lb';
+}
+
 function n0(v) { return Math.round(Number(v) || 0).toLocaleString('fr-FR'); }
 function usd(v) { return n2(v) + ' $'; }
 function htg(v) { return n0(v) + ' HTG'; }
@@ -1132,7 +1137,8 @@ var TOUS_ONGLETS = [
   { id: 'colis',      ic: '📦', nom: 'Colis' },
   { id: 'clients',    ic: '👤', nom: 'Clients' },
   { id: 'livraison',  ic: '🧾', nom: 'Livrer' },
-  { id: 'tri',        ic: '🏷', nom: 'Tri', droit: 'attribuer_colis' }
+  { id: 'tri',        ic: '🏷', nom: 'Tri', droit: 'attribuer_colis' },
+  { id: 'lots',       ic: '🚚', nom: 'Lots', droit: 'gerer_lots' }
 ];
 
 var ONGLETS = TOUS_ONGLETS;
@@ -1227,6 +1233,7 @@ function rendreOnglet() {
     case 'clients':   return ongletClients();
     case 'livraison': return ongletLivraison();
     case 'tri':       return ongletTri();
+    case 'lots':      return ongletLots();
     case 'stock':     return ongletStock();
   }
 }
@@ -4738,6 +4745,241 @@ function afficherFacture(f) {
  */
 var Tri = { colis: [], coches: {}, client: null };
 
+// ═══════════════════════════════════════════════════════════════════
+//  LOTS D'EXPÉDITION
+// ═══════════════════════════════════════════════════════════════════
+
+/**
+ * Un lot, c'est un SEGMENT : des colis qui voyagent ensemble d'un point
+ * à un autre, et les frais de ce trajet.
+ *
+ * À quoi ça sert, concrètement : les dépenses saisies avec le lot_id se
+ * répartissent sur les livres du lot. On connaît alors le coût réel de
+ * chaque colis — transport compris — au lieu d'une moyenne qui ignore
+ * qu'un colis parti à Gonaïves a coûté plus cher qu'un colis resté au
+ * Cap.
+ *
+ * Le serveur savait tout faire depuis longtemps : créer, lister,
+ * ajouter des colis, calculer le coût à la livre et la quote-part de
+ * chacun. Aucune app n'appelait ces routes. Un colis peut traverser
+ * plusieurs lots ; il cumule la part de chaque segment.
+ */
+var Lots = { liste: [], ouvert: null, q: '', coches: {} };
+
+function ongletLots() {
+  poser(chargement('Lecture des lots…'));
+  Lots = { liste: [], ouvert: null, q: '', coches: {} };
+  api('lot_lister', {}).then(function (liste) {
+    Lots.liste = liste || [];
+    rendreLots();
+  }).catch(function (err) { poser(bloc(err.message, 'ko', '❌')); });
+}
+
+function rendreLots() {
+  var h = '<button class="btn" onclick="ouvrirNouveauLot()">' +
+          '➕ Ouvrir un lot</button>';
+
+  if (!Lots.liste.length) {
+    poser(h + vide('🚚', 'Aucun lot.') +
+      bloc('Ouvre un lot à chaque expédition — un arrivage, un envoi vers ' +
+           'une succursale. Ajoute ses colis, puis saisis ses frais en ' +
+           'dépense en choisissant ce lot. Le coût réel de chaque colis se ' +
+           'calcule alors tout seul.', 'info', 'ℹ️'));
+    return;
+  }
+
+  h += Lots.liste.map(function (l) {
+    var parLb = l.poids_lb > 0 ? l.cout_gdes / l.poids_lb : null;
+    return '<div class="ligne" onclick="ouvrirLot(\'' + e(l.lot_id) + '\')">' +
+      '<div class="corps">' +
+        '<div class="t1">' + e(l.origine || '?') +
+          (l.destination ? ' → ' + e(l.destination) : '') + '</div>' +
+        '<div class="t2">' + e(l.lot_id) + ' · ' + l.nb_colis + ' colis · ' +
+          lb(l.poids_lb) + (l.transporteur ? ' · ' + e(l.transporteur) : '') +
+          ' · ' + e(l.statut) + '</div>' +
+      '</div>' +
+      '<div class="droite">' +
+        (l.cout_gdes
+          ? '<b>' + n0(l.cout_gdes) + '</b>' +
+            '<div style="font-size:11.5px;color:var(--doux)">' +
+            (parLb ? n2(parLb) + '/lb' : 'HTG') + '</div>'
+          : '<div style="font-size:11.5px;color:var(--att)">frais<br>manquants</div>') +
+      '</div></div>';
+  }).join('');
+
+  poser(h);
+}
+
+function ouvrirNouveauLot() {
+  var agences = (Etat.ref && Etat.ref.agences || []);
+  var opt = function (sel) {
+    return agences.map(function (a) {
+      return '<option value="' + e(a.agence_id) + '"' +
+        (a.agence_id === sel ? ' selected' : '') + '>' +
+        e(a.ville) + '</option>';
+    }).join('');
+  };
+
+  modale('Ouvrir un lot',
+    bloc('Un lot = un trajet. Les frais que tu lui rattacheras se ' +
+         'répartiront sur les livres qu\'il transporte.', 'info', '🚚') +
+
+    '<div class="duo">' +
+      '<label class="champ"><span>De</span><select id="lo-org">' +
+        opt(Etat.user && Etat.user.agence_id) + '</select></label>' +
+      '<label class="champ"><span>Vers</span><select id="lo-dst">' +
+        '<option value="">— à préciser —</option>' + opt('') + '</select></label>' +
+    '</div>' +
+
+    '<label class="champ"><span>Transporteur (facultatif)</span>' +
+      '<input type="text" id="lo-tr" placeholder="Boxpaq, camion, bateau…"></label>' +
+    '<label class="champ"><span>Date de départ</span>' +
+      '<input type="date" id="lo-date" value="' + aujourdhui() + '"></label>' +
+
+    '<div id="lo-res"></div>' +
+    '<button class="btn vert" id="lo-btn" onclick="validerNouveauLot()">' +
+      'Ouvrir</button>');
+}
+
+function validerNouveauLot() {
+  var b = document.getElementById('lo-btn');
+  b.disabled = true; b.textContent = 'Ouverture…';
+  api('lot_creer', {
+    origine_agence: document.getElementById('lo-org').value,
+    destination_agence: document.getElementById('lo-dst').value,
+    transporteur: document.getElementById('lo-tr').value,
+    date_depart: document.getElementById('lo-date').value
+  }).then(function (d) {
+    fermerModale();
+    toast(d.message, 'ok');
+    ongletLots();
+    setTimeout(function () { ouvrirLot(d.lot_id); }, 400);
+  }).catch(function (err) {
+    b.disabled = false; b.textContent = 'Ouvrir';
+    document.getElementById('lo-res').innerHTML = bloc(err.message, 'ko', '❌');
+  });
+}
+
+function ouvrirLot(id) {
+  modale('Lot', chargement('Lecture…'));
+  api('lot_detail', { lot_id: id }).then(function (d) {
+    Lots.ouvert = d;
+    rendreDetailLot();
+  }).catch(function (err) {
+    majModale('Lot', bloc(err.message, 'ko', '❌'));
+  });
+}
+
+function rendreDetailLot() {
+  var d = Lots.ouvert, l = d.lot;
+
+  var h = '<div class="carte serree" style="margin-bottom:12px">' +
+      '<div style="font-weight:800;font-size:16px">' + e(l.ville_origine) +
+        (l.ville_destination ? ' → ' + e(l.ville_destination) : '') + '</div>' +
+      '<div style="font-size:12.5px;color:var(--doux);margin-top:3px">' +
+        e(l.lot_id) + ' · ' + e(l.statut) +
+        (l.transporteur ? ' · ' + e(l.transporteur) : '') + '</div>' +
+    '</div>' +
+
+    '<div class="stats" style="margin-bottom:12px">' +
+      '<div class="stat"><div class="v">' + d.nb_colis + '</div>' +
+        '<div class="l">colis</div></div>' +
+      '<div class="stat"><div class="v" style="font-size:17px">' +
+        lb(d.poids_total_lb) + '</div><div class="l">poids</div></div>' +
+      '<div class="stat"><div class="v" style="font-size:17px">' +
+        (d.cout_par_lb_gdes ? n2(d.cout_par_lb_gdes) : '—') + '</div>' +
+        '<div class="l">HTG / livre</div></div>' +
+    '</div>';
+
+  /* Sans frais, le lot ne sert à rien : c'est le message du serveur,
+     et il dit exactement quoi faire. */
+  if (d.note) h += bloc(d.note, 'attention', '💸');
+
+  if (d.couts && d.couts.length) {
+    h += '<div class="titre-section">FRAIS DE CE LOT</div><div class="carte serree">' +
+      d.couts.map(function (c) {
+        return '<div class="total"><span class="l">' + e(c.objet) +
+          (c.entree_stock !== 'Oui'
+            ? ' <span style="color:var(--att)">· hors stock</span>' : '') +
+          '</span><span>' + n0(c.montant_gdes) + ' HTG</span></div>';
+      }).join('') +
+      '<div class="total gros"><span class="l">Total</span><span>' +
+        n0(d.cout_total_gdes) + ' HTG</span></div>' +
+    '</div>';
+  }
+
+  if (d.colis && d.colis.length) {
+    h += '<div class="titre-section">COLIS · ' + d.colis.length + '</div>' +
+      '<div class="carte serree">' + d.colis.slice(0, 60).map(function (c) {
+        return '<div class="total"><span class="l">' + e(c.tracking) + ' · ' +
+          lb(c.poids_lb) + '</span><span>' +
+          (c.quote_part_gdes ? n0(c.quote_part_gdes) + ' HTG' : '—') +
+          '</span></div>';
+      }).join('') +
+      (d.colis.length > 60 ? '<div class="total"><span class="l">… et ' +
+        (d.colis.length - 60) + ' autres</span><span></span></div>' : '') +
+      '</div>';
+  }
+
+  if (l.statut !== 'cloture') {
+    h += '<button class="btn" onclick="ouvrirAjoutColisLot()">' +
+         '📦 Ajouter des colis</button>';
+  }
+
+  majModale(e(l.lot_id), h);
+}
+
+/**
+ * Ajouter des colis au lot, en collant leurs numéros.
+ *
+ * On accepte tout ce qui sépare : virgule, espace, retour à la ligne.
+ * Un agent qui scanne une pile obtient une colonne de numéros, et lui
+ * demander de la reformater serait une perte de temps.
+ */
+function ouvrirAjoutColisLot() {
+  var id = Lots.ouvert.lot.lot_id;
+  modale('Ajouter des colis',
+    bloc('Colle ou scanne les numéros de suivi. Un par ligne, ou séparés ' +
+         'par des virgules.', 'info', '📦') +
+    '<label class="champ"><span>Numéros de suivi</span>' +
+      '<textarea id="lc-liste" rows="7" placeholder="GFUS0108...&#10;GFUS0108..." ' +
+      'style="font-family:ui-monospace,monospace;font-size:13px"></textarea></label>' +
+    '<div id="lc-res"></div>' +
+    '<button class="btn vert" id="lc-btn" onclick="validerAjoutColisLot(\'' +
+      e(id) + '\')">Ajouter</button>');
+  setTimeout(function () {
+    var z = document.getElementById('lc-liste'); if (z) z.focus();
+  }, 220);
+}
+
+function validerAjoutColisLot(id) {
+  var brut = document.getElementById('lc-liste').value || '';
+  var liste = brut.split(/[\s,;]+/).map(function (x) {
+    return String(x).trim().toUpperCase();
+  }).filter(function (x) { return x.length > 3; });
+
+  var z = document.getElementById('lc-res');
+  if (!liste.length) {
+    z.innerHTML = bloc('Aucun numéro lisible.', 'ko', '⚠️');
+    return;
+  }
+
+  var b = document.getElementById('lc-btn');
+  b.disabled = true; b.textContent = 'Ajout…';
+
+  api('lot_ajouter_colis', { lot_id: id, trackings: JSON.stringify(liste) })
+  .then(function (d) {
+    fermerModale();
+    bip();
+    toast((d.nb_ajoutes || liste.length) + ' colis ajouté(s).', 'ok');
+    ouvrirLot(id);
+  }).catch(function (err) {
+    b.disabled = false; b.textContent = 'Ajouter';
+    z.innerHTML = bloc(err.message, 'ko', '❌');
+  });
+}
+
+
 function ongletTri() {
   poser(chargement('Colis à identifier…'));
   Tri = { colis: [], coches: {}, client: null, q: '', total: 0, poids: 0 };
@@ -5073,7 +5315,7 @@ function sectionStock(titre, bloc2, icone) {
  * « inconnue », un écran vide, un champ qui ne s'enregistre pas. Cette
  * vérification transforme tout ça en une phrase claire.
  */
-var VERSION_ATTENDUE = '2026-12-01.5';
+var VERSION_ATTENDUE = '2026-12-01.6';
 
 function verifierVersion() {
   return api('diag').then(function (d) {
