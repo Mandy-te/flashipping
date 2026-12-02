@@ -4831,6 +4831,14 @@ function ouvrirNouveauLot() {
     bloc('Un lot = un trajet. Les frais que tu lui rattacheras se ' +
          'répartiront sur les livres qu\'il transporte.', 'info', '🚚') +
 
+    /* Arrivage ou transfert : rien ne se calcule dessus, mais un
+       arrivage de RD étiqueté « Transfert » se relit mal dans six
+       mois, et c'est la liste des lots qui l'affiche. */
+    '<label class="champ"><span>Type</span><select id="lo-type">' +
+      '<option value="Arrivage">Arrivage — ça entre dans le réseau</option>' +
+      '<option value="Transfert">Transfert — entre deux de nos agences</option>' +
+    '</select></label>' +
+
     '<div class="duo">' +
       '<label class="champ"><span>De</span><select id="lo-org">' +
         opt(Etat.user && Etat.user.agence_id) + '</select></label>' +
@@ -4852,6 +4860,7 @@ function validerNouveauLot() {
   var b = document.getElementById('lo-btn');
   b.disabled = true; b.textContent = 'Ouverture…';
   api('lot_creer', {
+    type_lot: document.getElementById('lo-type').value,
     origine_agence: document.getElementById('lo-org').value,
     destination_agence: document.getElementById('lo-dst').value,
     transporteur: document.getElementById('lo-tr').value,
@@ -5322,7 +5331,7 @@ function sectionStock(titre, bloc2, icone) {
  * « inconnue », un écran vide, un champ qui ne s'enregistre pas. Cette
  * vérification transforme tout ça en une phrase claire.
  */
-var VERSION_ATTENDUE = '2026-12-02.2';
+var VERSION_ATTENDUE = '2026-12-02.3';
 
 function verifierVersion() {
   return api('diag').then(function (d) {
