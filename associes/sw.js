@@ -13,7 +13,7 @@
       l'appel échoue franchement et l'écran le dit.
    ═══════════════════════════════════════════════════════════════════ */
 
-var VERSION = 'fls-associes-v5';
+var VERSION = 'fls-associes-v6';
 var COQUILLE = [
   './',
   './index.html',
