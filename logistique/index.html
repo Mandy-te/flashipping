@@ -4052,6 +4052,14 @@ function ouvrirFicheClient(clientId) {
         '\')">💬 Prévenir sur WhatsApp</button>';
     }
 
+    /* Annoncer un colis dont le client nous a envoyé le suivi par
+       message. La liste ne se charge qu'après l'affichage de la fiche :
+       elle ne doit jamais retarder ce que l'agent est venu voir. */
+    if (peutAnnoncer()) {
+      PreAl.client = c;
+      h += htmlPrealertesFiche();
+    }
+
     (d.groupes || []).forEach(function (g) {
       h += '<div class="titre-section">' + e(g.libelle) + ' — ' + g.colis.length + '</div>';
       h += g.colis.map(function (x) {
@@ -4071,6 +4079,7 @@ function ouvrirFicheClient(clientId) {
     if (!r.total_colis) h += vide('📦', 'Aucun colis pour ce client.');
 
     majModale('Fiche client', h);
+    if (peutAnnoncer()) chargerPrealertesClient(c.client_id);
   }).catch(function (err) {
     majModale('Fiche client', bloc(err.message, 'ko', '❌'));
   });
@@ -4095,6 +4104,174 @@ function envoyerWhatsapp(clientId) {
         'href="' + e(d.lien) + '" target="_blank" rel="noopener" ' +
         'onclick="setTimeout(fermerModale,600)">💬 Ouvrir WhatsApp (' +
         e(d.numero) + ')</a>');
+  }).catch(function (err) { toast(err.message, 'ko'); });
+}
+
+
+// ═══════════════════════════════════════════════════════════════════
+//  PRÉALERTES SAISIES PAR L'ÉQUIPE
+// ═══════════════════════════════════════════════════════════════════
+
+/**
+ * Un client envoie son numéro de suivi par WhatsApp au lieu de le
+ * déclarer sur le site. Sans cet écran, l'équipe n'avait aucun moyen de
+ * le noter : le colis arrivait « À IDENTIFIER » et il fallait le nommer
+ * à la main, un par un.
+ *
+ * C'est la même préalerte que celle du site, dans la même table : à
+ * l'arrivée, le scan reconnaît le colis et l'attribue au client sans
+ * que l'agent du quai ait quoi que ce soit à faire.
+ */
+var PreAl = { client: null };
+
+function peutAnnoncer() {
+  return !!(Etat.user && Etat.user.droits && Etat.user.droits.gerer_prealertes);
+}
+
+/* « 2026-12-10 » → « 10/12 ». Le serveur envoie des dates en texte : un
+   objet Date traverserait le JSON en instant UTC, et la veille se
+   lirait à la place du jour. */
+function jourCourt_(ymd) {
+  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ymd || ''));
+  return m ? m[3] + '/' + m[2] : '';
+}
+
+function htmlPrealertesFiche() {
+  return '<div class="titre-section">Colis annoncés</div>' +
+    '<div id="fiche-prealertes">' + chargement() + '</div>' +
+    '<button class="btn vide" onclick="ouvrirPrealerteEquipe()">📬 Annoncer un colis</button>';
+}
+
+function chargerPrealertesClient(clientId) {
+  api('prealerte_equipe_lister', { client_id: clientId }).then(function (d) {
+    /* La fiche a pu être fermée, ou remplacée par celle d'un autre
+       client, pendant que la liste voyageait. Sans cette garde, la
+       liste du premier client s'écrirait dans la fiche du second. */
+    if (!PreAl.client || PreAl.client.client_id !== clientId) return;
+    var zone = document.getElementById('fiche-prealertes');
+    if (!zone) return;
+    var liste = d.prealertes || [];
+    zone.innerHTML = liste.length
+      ? liste.map(lignePrealerte).join('')
+      : '<div style="color:var(--doux);font-size:13px;margin:2px 0 10px">' +
+        'Aucun colis annoncé pour ce client.</div>';
+  }).catch(function (err) {
+    if (!PreAl.client || PreAl.client.client_id !== clientId) return;
+    var zone = document.getElementById('fiche-prealertes');
+    if (zone) zone.innerHTML = bloc(err.message, 'ko', '❌');
+  });
+}
+
+function lignePrealerte(x) {
+  var arrive = x.statut === 'recue';
+  var sous = [];
+  if (x.marchand) sous.push(e(x.marchand));
+  if (x.contenu) sous.push(e(x.contenu));
+  sous.push(x.par_equipe ? 'saisi par l\'équipe' : 'déclaré par le client');
+  if (!arrive && x.date_arrivee_estimee) {
+    sous.push('attendu vers le ' + jourCourt_(x.date_arrivee_estimee));
+  }
+
+  var ouvre = arrive && x.colis_tracking
+    ? ' onclick="fermerModale();ouvrirDetail(\'' + e(x.colis_tracking) + '\')" style="cursor:pointer"'
+    : ' style="cursor:default"';
+
+  return '<div class="ligne"' + ouvre + '><div class="corps">' +
+      '<div class="t2 mono" style="color:var(--texte);font-weight:650">' +
+        e(x.tracking_number) + '</div>' +
+      '<div class="t2" style="white-space:normal">' + sous.join(' · ') + '</div>' +
+    '</div><div class="droite">' +
+      (arrive
+        ? '<div style="font-weight:700;color:var(--vert)">Arrivé ✓</div>'
+        : '<div style="font-weight:700;color:var(--doux)">En attente</div>' +
+          '<button class="btn vide" style="width:auto;padding:5px 11px;font-size:12.5px;' +
+          'margin:6px 0 0" onclick="event.stopPropagation();annulerPrealerteEquipe(\'' +
+          e(x.prealerte_id) + '\')">Annuler</button>') +
+    '</div></div>';
+}
+
+function ouvrirPrealerteEquipe() {
+  var c = PreAl.client;
+  if (!c) return;
+
+  modale('Annoncer un colis',
+    '<div class="carte serree" style="margin-bottom:12px">' +
+      '<div style="font-size:12.5px;color:var(--doux)">Pour</div>' +
+      '<div style="font-weight:700">' + e(c.nom_complet) +
+        (c.code_client ? ' <span style="color:var(--doux);font-weight:400">· ' +
+          e(c.code_client) + '</span>' : '') + '</div></div>' +
+
+    bloc('Il t\'a envoyé le suivi par message ? Note-le ici. À l\'arrivée, ' +
+         'le colis lui sera attribué sans que personne ait à le nommer.',
+         'info', 'ℹ️') +
+
+    '<label class="champ"><span>Numéro de suivi du marchand</span>' +
+      '<input type="text" id="pe-suivi" class="mono" autocomplete="off" ' +
+      'autocapitalize="characters" spellcheck="false" ' +
+      'placeholder="TBA123456789, 1Z999AA…"></label>' +
+    '<label class="champ"><span>Marchand <span style="font-weight:400">' +
+      '— facultatif</span></span>' +
+      '<input type="text" id="pe-marchand" autocomplete="off" ' +
+      'placeholder="Amazon, Shein, Walmart…"></label>' +
+    '<label class="champ"><span>Contenu <span style="font-weight:400">' +
+      '— facultatif</span></span>' +
+      '<input type="text" id="pe-contenu" autocomplete="off" ' +
+      'placeholder="Chaussures, téléphone…"></label>' +
+    '<div class="duo">' +
+      '<label class="champ" style="flex:1"><span>Poids estimé (lb)</span>' +
+        '<input type="number" id="pe-poids" step="0.1" min="0" inputmode="decimal"></label>' +
+      '<label class="champ" style="flex:1"><span>Valeur ($)</span>' +
+        '<input type="number" id="pe-valeur" step="0.01" min="0" inputmode="decimal"></label>' +
+    '</div>' +
+    '<label class="champ"><span>Arrivée estimée <span style="font-weight:400">' +
+      '— facultatif</span></span><input type="date" id="pe-date"></label>' +
+
+    '<div id="pe-res"></div>' +
+    '<button class="btn" id="pe-btn" onclick="validerPrealerteEquipe()">' +
+      'Annoncer le colis</button>');
+}
+
+function validerPrealerteEquipe() {
+  var c = PreAl.client;
+  var res = document.getElementById('pe-res');
+  var b = document.getElementById('pe-btn');
+  if (!c || !res || !b) return;
+
+  var suivi = document.getElementById('pe-suivi').value.trim();
+  if (suivi.replace(/[\s\-_]/g, '').length < 5) {
+    res.innerHTML = bloc('Entre le numéro de suivi du marchand ' +
+                         '(5 caractères au moins).', 'ko', '⚠️');
+    return;
+  }
+
+  b.disabled = true; b.textContent = 'Enregistrement…';
+  api('prealerte_equipe_creer', {
+    client_id: c.client_id,
+    tracking_number: suivi,
+    marchand: document.getElementById('pe-marchand').value,
+    contenu: document.getElementById('pe-contenu').value,
+    poids_estime_lb: document.getElementById('pe-poids').value,
+    valeur_declaree_usd: document.getElementById('pe-valeur').value,
+    date_arrivee_estimee: document.getElementById('pe-date').value
+  }).then(function (d) {
+    bip();
+    toast(d.message, 'ok');
+    /* modale() remplace celle qui est ouverte sans créer d'entrée
+       d'historique : la fiche revient avec la nouvelle ligne, et un
+       seul Retour suffit toujours à tout fermer. */
+    ouvrirFicheClient(c.client_id);
+  }).catch(function (err) {
+    b.disabled = false; b.textContent = 'Annoncer le colis';
+    res.innerHTML = bloc(err.message, 'ko', '❌');
+  });
+}
+
+function annulerPrealerteEquipe(id) {
+  if (!confirm('Annuler cette préalerte ? À son arrivée, le colis ne sera ' +
+               'plus attribué automatiquement.')) return;
+  api('prealerte_equipe_annuler', { prealerte_id: id }).then(function () {
+    toast('Préalerte annulée.', 'ok');
+    if (PreAl.client) chargerPrealertesClient(PreAl.client.client_id);
   }).catch(function (err) { toast(err.message, 'ko'); });
 }
 
@@ -5331,7 +5508,7 @@ function sectionStock(titre, bloc2, icone) {
  * « inconnue », un écran vide, un champ qui ne s'enregistre pas. Cette
  * vérification transforme tout ça en une phrase claire.
  */
-var VERSION_ATTENDUE = '2026-12-02.3';
+var VERSION_ATTENDUE = '2026-12-04.1';
 
 function verifierVersion() {
   return api('diag').then(function (d) {
