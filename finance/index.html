@@ -3988,7 +3988,9 @@ function blocValeurStock(d) {
   return (Stk.date
       ? bloc('Stock arrêté au ' + dateCourte(Stk.date) + ', pas aujourd\'hui : ' +
              'les colis livrés après cette date y sont comptés, puisqu\'ils ' +
-             'étaient encore sur l\'étagère ce jour-là.', 'info', '📅')
+             'étaient encore chez toi ce jour-là. Ceux arrivés après, ou encore ' +
+             'à Miami ou en RD ce jour-là, n\'y sont pas : Boxpaq ne se paie ' +
+             'qu\'à la frontière.', 'info', '📅')
       : '') +
 
     /* « 11 colis » quand on en compte 8 sur l'étagère : le chiffre a
@@ -4000,7 +4002,7 @@ function blocValeurStock(d) {
           '<div class="total"><span class="l">Sur l\'étagère</span><span>' +
             d.repartition.sur_etagere.nb + '</span></div>' +
           (d.repartition.en_route.nb
-            ? '<div class="total"><span class="l">Encore en route</span><span>' +
+            ? '<div class="total"><span class="l">En Haïti, pas encore en boutique</span><span>' +
               d.repartition.en_route.nb + '</span></div>' : '') +
           (d.repartition.livres_depuis.nb
             ? '<div class="total"><span class="l">Livrés depuis le ' +
@@ -4011,8 +4013,9 @@ function blocValeurStock(d) {
              'l\'écran en annonce ' + d.stock.nb_colis + ' : les autres sont du stock ' +
              'aussi. ' +
              (d.repartition.en_route.nb
-               ? d.repartition.en_route.nb + ' étaient encore en route — payés, ' +
-                 'donc à toi. ' : '') +
+               ? d.repartition.en_route.nb + ' avaient passé la frontière sans ' +
+                 'être encore en boutique (Ouanaminthe, route d\'une succursale) — ' +
+                 'payés, donc à toi. ' : '') +
              (d.repartition.livres_depuis.nb
                ? d.repartition.livres_depuis.nb + ' sont partis après le ' +
                  dateCourte(Stk.date) + ' — ils étaient sur l\'étagère ce jour-là. '
@@ -4035,9 +4038,11 @@ function blocValeurStock(d) {
       ? bloc(d.nb_estimes + ' colis sur ' + st.nb_colis + ' ne sont rattachés à ' +
           'aucun lot. Leur coût est estimé au coût moyen de ' +
           htgPrecis(d.moyenne.cout_livre) + ' la livre — soit ' +
-          htg(d.moyenne.achats_gdes) + ' d\'achats de stock répartis sur ' +
-          n0(d.moyenne.livres) + ' livres, pour ' + n0(d.moyenne.nb_colis) +
-          ' colis' +
+          htg(d.moyenne.achats_gdes) + ' d\'achats de stock' +
+          (Stk.date ? ' payés jusqu\'au ' + dateCourte(Stk.date) : '') +
+          ', répartis sur ' + n0(d.moyenne.livres) + ' livres, pour ' +
+          n0(d.moyenne.nb_colis) + ' colis passés en Haïti' +
+          (Stk.date ? ' à cette date' : '') +
           (d.moyenne.nb_sans_poids
             ? ' dont ' + n0(d.moyenne.nb_sans_poids) + ' SANS POIDS'
             : '') + '. ' +
@@ -4684,7 +4689,7 @@ function validerCode() {
  * « inconnue », un écran vide, un champ qui ne s'enregistre pas. Cette
  * vérification transforme tout ça en une phrase claire.
  */
-var VERSION_ATTENDUE = '2026-12-04.1';
+var VERSION_ATTENDUE = '2026-12-05.1';
 
 function verifierVersion() {
   return api('diag').then(function (d) {
