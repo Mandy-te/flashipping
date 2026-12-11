@@ -1846,6 +1846,9 @@ function rendreFormulaire() {
   else                                 z.innerHTML = formContribution();
 
   if (Saisie.type === 'contribution') chargerAssociesPourApport();
+  /* Après le innerHTML, pas dans formDepense() : le <select> doit
+     exister dans la page avant qu'on le remplisse. */
+  if (Saisie.type === 'depense') remplirLotsDepense();
 }
 
 function formDepense() {
@@ -1890,8 +1893,9 @@ function formDepense() {
     '<div id="dp-res"></div>' +
     '<button class="btn" id="dp-btn" onclick="validerDepense()">Enregistrer la dépense</button>' +
   '</div>';
-
-  setTimeout(remplirLotsDepense, 0);
+  /* Ne rien mettre ici : on est après le return, rien ne s'exécute.
+     Le sélecteur de lots se remplit dans rendreFormulaire(), une fois
+     le HTML posé dans la page. */
 }
 
 function validerDepense() {
