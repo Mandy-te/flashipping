@@ -1431,10 +1431,14 @@ function corpsEvolution() {
   /* Deux formats : l'axe veut du court (« 12 k »), le texte veut du
      juste (« 12 450 HTG »). Les confondre donne soit un axe illisible,
      soit un total approximatif qu'on prendra pour exact. */
-  var fmt = function (v, court) {
-    if (m.fmt === 'htg') return court ? court(v) : htg(v);
-    if (m.fmt === 'lb')  return court ? court(v) : lb(v);
-    return court ? court(v) : n0(v);
+  /* Le second paramètre s'appelle « abrege », pas « court » : sous ce
+     nom il masquait la fonction court() et l'appel finissait en
+     true(v) — « court is not a function » dès que le graphe dessinait
+     son axe. */
+  var fmt = function (v, abrege) {
+    if (m.fmt === 'htg') return abrege ? court(v) : htg(v);
+    if (m.fmt === 'lb')  return abrege ? court(v) : lb(v);
+    return abrege ? court(v) : n0(v);
   };
 
   var vals = serie.map(function (x) { return Number(x[m.id]) || 0; });
