@@ -1608,17 +1608,46 @@ function zoneRafale() {
     '<div class="titre-section" style="margin-top:0">Rafale — ' +
       Rafale.length + ' colis</div>' +
     (Rafale.length
-      ? Rafale.map(function (t, i) {
-          return '<div class="ligne"><div class="corps"><div class="mono">' +
-            e(t) + '</div></div><button class="btn vide petit" ' +
-            'style="width:42px" onclick="retirerRafale(' + i + ')">✕</button></div>';
-        }).join('') +
+      ? lignesRafale() +
         '<button class="btn vert" onclick="envoyerRafale()">Faire avancer les ' +
           Rafale.length + ' colis</button>' +
         '<button class="btn vide petit" onclick="Rafale=[];majRafale()">Tout effacer</button>'
       : '<div style="color:var(--doux);font-size:13.5px">Scanne les colis les ' +
         'uns après les autres. Ils avanceront tous d\'un cran en une seule fois.</div>') +
   '</div>';
+}
+
+/**
+ * Le DERNIER scanné en haut, juste sous le champ de saisie.
+ *
+ * Dans l'ordre d'arrivée, le colis qu'on vient de biper tombait en bas
+ * de la liste — sous l'écran dès la dixième ligne. Or c'est lui qu'on
+ * veut comparer à l'étiquette qu'on a dans la main : si la douchette a
+ * mal lu, c'est maintenant qu'il faut le voir, pas au moment d'envoyer.
+ *
+ * Seul l'affichage est retourné. Le tableau garde l'ordre d'arrivée,
+ * et chaque ✕ retire bien le colis de SA ligne : l'indice affiché est
+ * celui du tableau, pas celui de la position à l'écran.
+ */
+function lignesRafale() {
+  var h = '';
+  for (var i = Rafale.length - 1; i >= 0; i--) {
+    var dernier = (i === Rafale.length - 1);
+    h += '<div class="ligne"' +
+        (dernier ? ' style="background:#E8F5EE;border-radius:8px;' +
+                   'margin:0 -6px;padding-left:6px;padding-right:6px"' : '') + '>' +
+      '<div style="width:30px;flex:none;color:var(--doux);font-size:12.5px;' +
+        'font-weight:650">' + (i + 1) + '</div>' +
+      '<div class="corps"><div class="mono"' +
+        (dernier ? ' style="font-weight:750;color:var(--texte)"' : '') + '>' +
+        e(Rafale[i]) + '</div>' +
+        (dernier ? '<div style="font-size:11.5px;color:var(--vert);font-weight:700;' +
+                   'margin-top:2px">Dernier scanné — vérifie l\'étiquette</div>' : '') +
+      '</div>' +
+      '<button class="btn vide petit" style="width:42px" ' +
+        'onclick="retirerRafale(' + i + ')">✕</button></div>';
+  }
+  return h;
 }
 
 /**
