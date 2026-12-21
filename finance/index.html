@@ -3022,8 +3022,9 @@ function ongletDettes() {
 
     var h =
       '<div class="stats" style="margin-bottom:14px">' +
-        '<div class="stat"><div class="v">' + court(d.total_du_gdes) + '</div>' +
-          '<div class="l">reste dû</div></div>' +
+        '<div class="stat"><div class="v">' +
+          court(d.total_du_gdes_aujourdhui != null ? d.total_du_gdes_aujourdhui : d.total_du_gdes) +
+          '</div><div class="l">reste dû</div></div>' +
         '<div class="stat"><div class="v" style="color:' +
           (d.total_retard_gdes > 1 ? 'var(--rouge)' : 'var(--doux)') + '">' +
           court(d.total_retard_gdes) + '</div><div class="l">en retard</div></div>' +
@@ -3057,10 +3058,10 @@ function ongletDettes() {
         ? '<span style="color:var(--vert);font-weight:700">Soldée</span>'
         : x.en_retard
           ? '<span style="color:var(--rouge);font-weight:700">En retard de ' +
-            htg(x.retard_gdes) + '</span>'
+            enDevise(x, x.retard_gdes) + '</span>'
           : prochaine
             ? 'Prochaine : ' + dateCourte(prochaine.date) + ' · ' +
-              htg(prochaine.a_verser_gdes)
+              enDevise(x, prochaine.a_verser_gdes)
             : x.echeance
               ? 'À rendre avant le ' + dateCourte(x.echeance)
               : 'Sans échéance convenue';
@@ -3081,10 +3082,10 @@ function ongletDettes() {
             '<div style="font-size:12.5px;margin-top:6px">' + etiquette + '</div>' +
           '</div>' +
           '<div style="text-align:right;flex:none">' +
-            '<div style="font-weight:800;font-size:17px">' + htg(x.reste_du_gdes) +
-              '</div>' +
+            '<div style="font-weight:800;font-size:17px">' + resteDette(x) + '</div>' +
             '<div style="color:var(--doux);font-size:11.5px">sur ' +
-              htg(x.montant_initial_gdes) + '</div>' +
+              (enUsdDette(x) ? usd(x.montant_initial_devise) : htg(x.montant_initial_gdes)) +
+            '</div>' +
           '</div>' +
         '</div></div>';
     }).join('');
@@ -3095,6 +3096,23 @@ function ongletDettes() {
   });
 }
 
+
+/* UNE DETTE EN DOLLARS SE LIT EN DOLLARS.
+   Le serveur garde la contrevaleur en gourdes au taux de l'emprunt pour
+   les livres ; l'écran, lui, montre ce qu'on doit vraiment. Montrer
+   « 13 260 HTG » pour 102 $ empruntés, c'était faire croire que la
+   dette grossissait à chaque glissement de la gourde. */
+function enUsdDette(x) { return x && x.devise === 'USD' && Number(x.taux_contrat) > 0; }
+
+/* Un montant calculé en gourdes au taux du contrat (échéance, retard),
+   rendu dans la monnaie de la dette. */
+function enDevise(x, gdes) {
+  return enUsdDette(x) ? usd(Number(gdes) / Number(x.taux_contrat)) : htg(gdes);
+}
+
+function resteDette(x) {
+  return enUsdDette(x) ? usd(x.reste_du_devise) : htg(x.reste_du_gdes);
+}
 
 function detteParId(id) {
   var t = null;
@@ -3118,21 +3136,32 @@ function ouvrirDette(id) {
     h += bloc('En retard de ' + htg(x.retard_gdes) + '.', 'ko', '⚠️');
   }
 
+  var usdD = enUsdDette(x);
   h += '<div class="carte">' +
     '<div class="total"><span class="l">Emprunté</span><span>' +
-      htg(x.montant_initial_gdes) + '</span></div>' +
+      (usdD ? usd(x.montant_initial_devise) : htg(x.montant_initial_gdes)) + '</span></div>' +
+    (usdD
+      ? '<div style="color:var(--doux);font-size:12px;margin:-4px 0 6px">' +
+        'soit ' + htg(x.montant_initial_gdes) + ' au taux de l\'emprunt (' +
+        n2(x.taux_contrat) + ')</div>'
+      : '') +
     '<div class="total"><span class="l">Capital rendu</span><span>' +
-      htg(x.capital_verse_gdes) + '</span></div>' +
+      (usdD ? usd(x.capital_verse_devise) : htg(x.capital_verse_gdes)) + '</span></div>' +
     '<div class="total gros"><span class="l">Reste dû</span><span>' +
-      htg(x.reste_du_gdes) + '</span></div>' +
+      resteDette(x) + '</span></div>' +
+    (usdD && x.statut !== 'Soldee'
+      ? '<div style="color:var(--doux);font-size:12px;margin:-4px 0 6px">' +
+        '≈ ' + htg(x.reste_du_gdes_aujourdhui) + ' au taux du jour (' +
+        n2(Det.etat && Det.etat.taux_du_jour) + ')</div>'
+      : '') +
     /* Les intérêts versés sont affichés À PART du capital, et jamais
        additionnés avec lui : les confondre ferait croire qu'on a
        remboursé plus que ce qu'on devait. */
     '<div class="total"><span class="l">Intérêts déjà payés</span><span>' +
-      htg(x.interets_verses_gdes) + '</span></div>' +
+      (usdD ? usd(x.interets_verses_devise) : htg(x.interets_verses_gdes)) + '</span></div>' +
     (x.cout_total_interets_gdes > 0
       ? '<div class="ligne"><span class="l">Coût total du crédit, au terme</span>' +
-        '<span>' + htg(x.cout_total_interets_gdes) + '</span></div>'
+        '<span>' + enDevise(x, x.cout_total_interets_gdes) + '</span></div>'
       : '') +
   '</div>';
 
@@ -3142,19 +3171,26 @@ function ouvrirDette(id) {
       '<div style="font-weight:800;margin-bottom:10px">Enregistrer un versement</div>' +
       (prochaine
         ? bloc('Prochaine échéance le ' + dateCourte(prochaine.date) + ' : ' +
-               htg(prochaine.a_verser_gdes) + ', dont ' +
-               htg(prochaine.interet_gdes) + ' d\'intérêt.', 'info', '📅')
+               enDevise(x, prochaine.a_verser_gdes) + ', dont ' +
+               enDevise(x, prochaine.interet_gdes) + ' d\'intérêt.', 'info', '📅')
         : '') +
       '<label class="champ"><span>Montant total remis</span>' +
         '<input type="number" id="dv-total" step="0.01" inputmode="decimal" ' +
-        'value="' + (prochaine ? prochaine.a_verser_gdes : '') + '"></label>' +
+        'oninput="apercuVersement()" value="' + (prochaine
+          ? (usdD ? n2(prochaine.a_verser_gdes / x.taux_contrat) : prochaine.a_verser_gdes)
+          : '') + '"></label>' +
       '<label class="champ"><span>Dont intérêt ' +
         '<span style="font-weight:400">— la part qui est une charge</span></span>' +
         '<input type="number" id="dv-interet" step="0.01" inputmode="decimal" ' +
-        'value="' + (prochaine ? prochaine.interet_gdes : 0) + '"></label>' +
-      '<label class="champ"><span>Devise</span><select id="dv-devise">' +
-        '<option value="Gourdes">Gourdes</option>' +
-        '<option value="USD">USD</option></select></label>' +
+        'oninput="apercuVersement()" value="' + (prochaine
+          ? (usdD ? n2(prochaine.interet_gdes / x.taux_contrat) : prochaine.interet_gdes)
+          : 0) + '"></label>' +
+      /* La devise de la dette par défaut : 102 $ empruntés se rendent
+         d'abord en dollars. */
+      '<label class="champ"><span>Devise</span><select id="dv-devise" onchange="apercuVersement()">' +
+        '<option value="Gourdes"' + (usdD ? '' : ' selected') + '>Gourdes</option>' +
+        '<option value="USD"' + (usdD ? ' selected' : '') + '>USD</option></select></label>' +
+      '<div id="dv-apercu"></div>' +
       '<label class="champ"><span>Date</span>' +
         '<input type="date" id="dv-date" value="' + aujourdhui() + '"></label>' +
       bloc('Le capital rendu ne touche pas le bénéfice — on devait déjà cet ' +
@@ -3176,9 +3212,9 @@ function ouvrirDette(id) {
         var passee = ec.date <= aujourdhui();
         return '<div class="ligne" style="' + (passee ? 'opacity:.55' : '') + '">' +
           '<span class="l">' + ec.rang + '. ' + dateCourte(ec.date) + '</span>' +
-          '<span>' + htg(ec.a_verser_gdes) +
+          '<span>' + enDevise(x, ec.a_verser_gdes) +
             ' <span style="color:var(--doux);font-size:11px">(int. ' +
-            htg(ec.interet_gdes) + ')</span></span></div>';
+            enDevise(x, ec.interet_gdes) + ')</span></span></div>';
       }).join('') +
     '</div>';
   }
@@ -3190,7 +3226,8 @@ function ouvrirDette(id) {
         .map(function (v) {
           return '<div class="ligne"><span class="l">' + dateCourte(v.date) + ' · ' +
             (v.nature === 'interet' ? 'intérêt' : 'capital') + '</span>' +
-            '<span>' + htg(v.montant_gdes) + '</span></div>';
+            '<span>' + (usdD && v.montant_devise != null ? usd(v.montant_devise) : htg(v.montant_gdes)) +
+            '</span></div>';
         }).join('') +
     '</div>';
   }
@@ -3199,6 +3236,46 @@ function ouvrirDette(id) {
        '✏️ Corriger les conditions</button>';
 
   modale(x.creancier || x.dette_id, h);
+  apercuVersement();
+}
+
+
+/**
+ * Ce que le versement va faire, AVANT de l'enregistrer — surtout pour
+ * une dette en dollars, où deux taux se croisent.
+ */
+function apercuVersement() {
+  var z = document.getElementById('dv-apercu');
+  var x = detteParId(Det.ouverte);
+  if (!z || !x || !enUsdDette(x)) { if (z) z.innerHTML = ''; return; }
+
+  var total = Number(document.getElementById('dv-total').value) || 0;
+  var interet = Number(document.getElementById('dv-interet').value) || 0;
+  var capital = total - interet;
+  var enUsd = document.getElementById('dv-devise').value === 'USD';
+  var tj = Number(Det.etat && Det.etat.taux_du_jour) || 0;
+  var tc = Number(x.taux_contrat);
+  if (capital <= 0) { z.innerHTML = ''; return; }
+
+  if (enUsd) {
+    var reste = Number(x.reste_du_devise) - capital;
+    z.innerHTML = bloc('Capital : ' + usd(capital) + ', rendu en dollars au taux de ' +
+      'l\'emprunt (' + n2(tc) + ') — aucun écart de change. ' +
+      (reste <= 0.01 ? 'La dette sera soldée.' : 'Restera dû : ' + usd(reste) + '.'),
+      reste < -0.01 ? 'ko' : 'info', '💵');
+    return;
+  }
+  if (!tj) { z.innerHTML = ''; return; }
+  var dollars = capital / tj;
+  var ecart = capital - dollars * tc;
+  var resteG = Number(x.reste_du_devise) - dollars;
+  z.innerHTML = bloc('Capital : ' + htg(capital) + ' ≈ ' + usd(dollars) + ' au taux du jour (' +
+    n2(tj) + '). Ces dollars avaient été empruntés à ' + n2(tc) + ' : ' +
+    (Math.abs(ecart) < 0.01 ? 'pas d\'écart de change.'
+      : (ecart > 0 ? 'perte' : 'gain') + ' de change de ' + htg(Math.abs(ecart)) +
+        (ecart > 0 ? ', inscrite en charge.' : ', inscrit en produit.')) + ' ' +
+    (resteG <= 0.01 ? 'La dette sera soldée.' : 'Restera dû : ' + usd(resteG) + '.'),
+    resteG < -0.01 ? 'ko' : 'info', '💱');
 }
 
 
@@ -3223,7 +3300,10 @@ function validerVersement() {
     devise_saisie: document.getElementById('dv-devise').value,
     date: document.getElementById('dv-date').value
   }).then(function (d) {
-    toast(d.soldee ? 'Dette soldée.' : 'Versement enregistré.', 'ok');
+    var ec = Number(d.ecart_change_gdes) || 0;
+    toast((d.soldee ? 'Dette soldée.' : 'Versement enregistré.') +
+          (Math.abs(ec) > 0.009 ? ' ' + (ec > 0 ? 'Perte' : 'Gain') + ' de change : ' +
+            htg(Math.abs(ec)) + '.' : ''), 'ok');
     fermerModale();
     ongletDettes();
   }).catch(function (err) {
@@ -4693,7 +4773,7 @@ function validerCode() {
  * « inconnue », un écran vide, un champ qui ne s'enregistre pas. Cette
  * vérification transforme tout ça en une phrase claire.
  */
-var VERSION_ATTENDUE = '2026-12-21.1';
+var VERSION_ATTENDUE = '2026-12-21.2';
 
 function verifierVersion() {
   return api('diag').then(function (d) {
