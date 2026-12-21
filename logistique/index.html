@@ -2781,6 +2781,7 @@ function ligneColis(c) {
       '<div class="t1">' + e(c.client_nom) + '</div>' +
       '<div class="t2 mono">' + e(c.tracking) + '</div>' +
       '<div style="margin-top:5px">' + puceStatut(c.statut, c.libelle) + ' ' + marques + '</div>' +
+      datesLigneColis_(c.dates) +
     '</div>' +
     '<div class="droite">' +
       '<div style="font-weight:800;font-size:14.5px">' + usd(c.montant_usd) + '</div>' +
@@ -2788,6 +2789,26 @@ function ligneColis(c) {
       '<div style="font-size:11px;color:var(--doux);margin-top:3px">' +
         e(c.ville_courante) + '</div>' +
     '</div></button>';
+}
+
+
+/**
+ * Les dates d'étape, sous le statut. Le transit vers succursale est en
+ * gras : c'est lui qui dit dans quel camion le colis est parti, donc
+ * dans quel lot le ranger quand le lot est créé après coup.
+ */
+function datesLigneColis_(d) {
+  if (!d) return '';
+  var p = [];
+  if (d.arrive)  p.push('Arrivé ' + jourCourt_(d.arrive));
+  if (d.transit) p.push('<b style="color:var(--texte)">Transit ' + jourCourt_(d.transit) + '</b>');
+  if (d.dispo)   p.push('Dispo ' + jourCourt_(d.dispo));
+  if (d.livre)   p.push('Livré ' + jourCourt_(d.livre));
+  if (!p.length && d.recu) p.push('Reçu USA ' + jourCourt_(d.recu));
+  return p.length
+    ? '<div style="font-size:11.5px;color:var(--doux);margin-top:5px">📅 ' +
+      p.join(' · ') + '</div>'
+    : '';
 }
 
 
@@ -5152,26 +5173,165 @@ function rendreDetailLot() {
 }
 
 /**
- * Ajouter des colis au lot, en collant leurs numéros.
+ * Ajouter des colis au lot.
  *
- * On accepte tout ce qui sépare : virgule, espace, retour à la ligne.
- * Un agent qui scanne une pile obtient une colonne de numéros, et lui
- * demander de la reformater serait une perte de temps.
+ * D'abord RETROUVER : un lot créé après coup ne se remplit pas au scan,
+ * les colis sont déjà partis. On propose ceux dont la date d'étape
+ * tombe le jour du trajet — transit vers succursale pour un transfert,
+ * entrée en Haïti pour un arrivage — et l'agent coche.
+ *
+ * Ensuite, en secours, coller des numéros. On accepte tout ce qui
+ * sépare : virgule, espace, retour à la ligne.
  */
+var Cand = { cle: '', liste: [], coches: {} };
+
 function ouvrirAjoutColisLot() {
-  var id = Lots.ouvert.lot.lot_id;
+  var l = Lots.ouvert.lot;
+  var arrivage = l.type_lot === 'Arrivage';
+  var agences = (Etat.ref && Etat.ref.agences || []);
+  var destDefaut = arrivage ? '' : (l.destination || '');
+  Cand = { cle: '', liste: [], coches: {} };
+
   modale('Ajouter des colis',
-    bloc('Colle ou scanne les numéros de suivi. Un par ligne, ou séparés ' +
-         'par des virgules.', 'info', '📦') +
+    '<div class="titre-section" style="margin-top:0">Retrouver les colis du trajet</div>' +
+    '<div class="carte serree" style="margin-bottom:12px">' +
+      '<label class="champ"><span>Étape</span><select id="lc-etape" ' +
+        'onchange="chercherCandidatsLot()">' +
+        '<option value="transit"' + (arrivage ? '' : ' selected') + '>' +
+          'Partis en transit vers une succursale le…</option>' +
+        '<option value="entree"' + (arrivage ? ' selected' : '') + '>' +
+          'Arrivés en Haïti le…</option>' +
+      '</select></label>' +
+      '<div class="duo">' +
+        '<label class="champ" style="flex:1"><span>Jour</span>' +
+          '<input type="date" id="lc-jour" value="' + e(l.date_depart_ymd || aujourdhui()) +
+          '" onchange="chercherCandidatsLot()"></label>' +
+        '<label class="champ" style="flex:1"><span>Destination</span>' +
+          '<select id="lc-dest" onchange="chercherCandidatsLot()">' +
+          '<option value="">Toutes</option>' +
+          agences.map(function (a) {
+            return '<option value="' + e(a.agence_id) + '"' +
+              (a.agence_id === destDefaut ? ' selected' : '') + '>' + e(a.ville) + '</option>';
+          }).join('') +
+        '</select></label>' +
+      '</div>' +
+      '<div id="lc-cand"></div>' +
+    '</div>' +
+
+    '<div class="titre-section">Ou colle les numéros</div>' +
     '<label class="champ"><span>Numéros de suivi</span>' +
-      '<textarea id="lc-liste" rows="7" placeholder="GFUS0108...&#10;GFUS0108..." ' +
+      '<textarea id="lc-liste" rows="4" placeholder="GFUS0108...&#10;GFUS0108..." ' +
       'style="font-family:ui-monospace,monospace;font-size:13px"></textarea></label>' +
     '<div id="lc-res"></div>' +
-    '<button class="btn vert" id="lc-btn" onclick="validerAjoutColisLot(\'' +
-      e(id) + '\')">Ajouter</button>');
-  setTimeout(function () {
-    var z = document.getElementById('lc-liste'); if (z) z.focus();
-  }, 220);
+    '<button class="btn vide" id="lc-btn" onclick="validerAjoutColisLot(\'' +
+      e(l.lot_id) + '\')">Ajouter ces numéros</button>');
+
+  chercherCandidatsLot();
+}
+
+function chercherCandidatsLot() {
+  var z = document.getElementById('lc-cand');
+  if (!z || !Lots.ouvert) return;
+  var demande = {
+    lot_id: Lots.ouvert.lot.lot_id,
+    etape: document.getElementById('lc-etape').value,
+    date: document.getElementById('lc-jour').value,
+    destination: document.getElementById('lc-dest').value
+  };
+  /* Changer le jour deux fois de suite lance deux recherches : seule la
+     dernière a le droit de s'afficher, quel que soit l'ordre d'arrivée. */
+  var cle = JSON.stringify(demande);
+  Cand.cle = cle;
+  z.innerHTML = chargement('Recherche…');
+
+  api('lot_candidats', demande).then(function (d) {
+    if (Cand.cle !== cle || !document.getElementById('lc-cand')) return;
+    Cand.liste = d.colis || [];
+    Cand.coches = {};
+    Cand.liste.forEach(function (c) { if (!c.deja_meme_trajet) Cand.coches[c.tracking] = true; });
+    rendreCandidatsLot(d);
+  }).catch(function (err) {
+    if (Cand.cle !== cle) return;
+    var zz = document.getElementById('lc-cand');
+    if (zz) zz.innerHTML = bloc(err.message, 'ko', '❌');
+  });
+}
+
+function rendreCandidatsLot(d) {
+  var z = document.getElementById('lc-cand');
+  if (!z) return;
+  if (!Cand.liste.length) {
+    z.innerHTML = '<div style="color:var(--doux);font-size:13px;margin:4px 0 2px">' +
+      'Aucun colis ' + (d.etape === 'transit' ? 'parti en transit' : 'arrivé en Haïti') +
+      ' le ' + jourCourt_(d.jour) + (d.destination ? ' pour cette destination' : '') +
+      '. Essaie la veille ou le lendemain : un colis scanné après le départ ' +
+      'porte la date du scan.</div>';
+    return;
+  }
+
+  z.innerHTML =
+    '<div style="font-size:12.5px;color:var(--doux);margin:2px 0 6px">' +
+      d.total + ' colis · ' + lb(d.poids_total_lb) +
+      (d.total > Cand.liste.length ? ' — seuls les ' + Cand.liste.length + ' premiers sont montrés' : '') +
+    '</div>' +
+    Cand.liste.map(function (c) {
+      var ailleurs = (c.autres_lots || []).map(function (x) {
+        return (x.meme_trajet ? '⚠️ déjà dans ' : 'aussi dans ') + e(x.lot_id) +
+               ' (' + e(x.trajet) + ')';
+      }).join(' · ');
+      return '<label class="ligne" style="cursor:pointer;gap:10px">' +
+        '<input type="checkbox" style="width:20px;height:20px;flex:none" ' +
+          (Cand.coches[c.tracking] ? 'checked ' : '') +
+          'onchange="basculerCandidat(\'' + e(c.tracking) + '\', this.checked)">' +
+        '<div class="corps">' +
+          '<div class="t1" style="font-size:14px">' + e(c.client_nom) + '</div>' +
+          '<div class="t2 mono">' + e(c.tracking) + '</div>' +
+          '<div class="t2" style="white-space:normal">' + lb(c.poids_lb) + ' · ' +
+            e(c.ville_destination) + ' · ' + e(c.libelle) + '</div>' +
+          (ailleurs ? '<div class="t2" style="white-space:normal;color:' +
+            (c.deja_meme_trajet ? 'var(--orange)' : 'var(--doux)') + '">' + ailleurs + '</div>' : '') +
+        '</div></label>';
+    }).join('') +
+    '<div class="rangee-btn" style="margin-top:8px">' +
+      '<button class="btn vide petit" onclick="cocherTousCandidats(true)">Tout cocher</button>' +
+      '<button class="btn vide petit" onclick="cocherTousCandidats(false)">Tout décocher</button>' +
+    '</div>' +
+    '<div id="lc-cand-res"></div>' +
+    '<button class="btn vert" id="lc-cand-btn" onclick="ajouterCandidatsLot()"></button>';
+  majBoutonCandidats();
+}
+
+function basculerCandidat(t, oui) {
+  if (oui) Cand.coches[t] = true; else delete Cand.coches[t];
+  majBoutonCandidats();
+}
+
+function cocherTousCandidats(oui) {
+  Cand.coches = {};
+  if (oui) Cand.liste.forEach(function (c) { Cand.coches[c.tracking] = true; });
+  var boites = document.querySelectorAll('#lc-cand input[type=checkbox]');
+  for (var i = 0; i < boites.length; i++) boites[i].checked = !!oui;
+  majBoutonCandidats();
+}
+
+function majBoutonCandidats() {
+  var b = document.getElementById('lc-cand-btn');
+  if (!b) return;
+  var choisis = Cand.liste.filter(function (c) { return Cand.coches[c.tracking]; });
+  var poids = choisis.reduce(function (x, c) { return x + (Number(c.poids_lb) || 0); }, 0);
+  b.disabled = !choisis.length;
+  b.textContent = !choisis.length ? 'Coche au moins un colis'
+    : choisis.length === 1 ? 'Ajouter le colis coché (' + lb(poids) + ')'
+    : 'Ajouter les ' + choisis.length + ' colis cochés (' + lb(poids) + ')';
+}
+
+function ajouterCandidatsLot() {
+  var liste = Cand.liste.filter(function (c) { return Cand.coches[c.tracking]; })
+                        .map(function (c) { return c.tracking; });
+  if (!liste.length) return;
+  envoyerAjoutLot(Lots.ouvert.lot.lot_id, liste,
+                  document.getElementById('lc-cand-btn'),
+                  document.getElementById('lc-cand-res'));
 }
 
 function validerAjoutColisLot(id) {
@@ -5185,18 +5345,25 @@ function validerAjoutColisLot(id) {
     z.innerHTML = bloc('Aucun numéro lisible.', 'ko', '⚠️');
     return;
   }
+  envoyerAjoutLot(id, liste, document.getElementById('lc-btn'), z);
+}
 
-  var b = document.getElementById('lc-btn');
+function envoyerAjoutLot(id, liste, b, z) {
+  var texte = b.textContent;
   b.disabled = true; b.textContent = 'Ajout…';
 
   api('lot_ajouter_colis', { lot_id: id, trackings: JSON.stringify(liste) })
   .then(function (d) {
-    fermerModale();
     bip();
     toast((d.nb_ajoutes || liste.length) + ' colis ajouté(s).', 'ok');
+    /* PAS de fermerModale() avant : son history.back() arrive une
+       fraction de seconde plus tard, quand le lot est déjà rouvert, et
+       le referme. Le lot disparaissait après chaque ajout. modale()
+       remplace la fenêtre ouverte sans toucher à l'historique : un
+       seul Retour referme toujours tout. */
     ouvrirLot(id);
   }).catch(function (err) {
-    b.disabled = false; b.textContent = 'Ajouter';
+    b.disabled = false; b.textContent = texte;
     z.innerHTML = bloc(err.message, 'ko', '❌');
   });
 }
@@ -5537,7 +5704,7 @@ function sectionStock(titre, bloc2, icone) {
  * « inconnue », un écran vide, un champ qui ne s'enregistre pas. Cette
  * vérification transforme tout ça en une phrase claire.
  */
-var VERSION_ATTENDUE = '2026-12-05.1';
+var VERSION_ATTENDUE = '2026-12-20.1';
 
 function verifierVersion() {
   return api('diag').then(function (d) {
