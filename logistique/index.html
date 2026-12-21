@@ -5151,16 +5151,32 @@ function rendreDetailLot() {
     '</div>';
   }
 
+  /* Tous les colis, pas les 60 premiers : un colis entré par erreur au-delà
+     de la soixantième ligne doit pouvoir être retiré comme les autres. */
+  var retirable = l.statut !== 'cloture' &&
+    !!(Etat.user && Etat.user.droits && Etat.user.droits.gerer_lots);
   if (d.colis && d.colis.length) {
+    var nbDoublons = d.colis.filter(function (c) { return (c.aussi_dans || []).length; }).length;
     h += '<div class="titre-section">COLIS · ' + d.colis.length + '</div>' +
-      '<div class="carte serree">' + d.colis.slice(0, 60).map(function (c) {
-        return '<div class="total"><span class="l">' + e(c.tracking) + ' · ' +
-          lb(c.poids_lb) + '</span><span>' +
-          (c.quote_part_gdes ? n0(c.quote_part_gdes) + ' HTG' : '—') +
+      (nbDoublons ? bloc((nbDoublons === 1
+          ? '1 colis est aussi dans un autre ' + String(l.type_lot || 'lot').toLowerCase() +
+            ' : son coût est compté deux fois. Retire-le du lot où il n\'était pas.'
+          : nbDoublons + ' colis sont aussi dans un autre ' + String(l.type_lot || 'lot').toLowerCase() +
+            ' : leur coût est compté deux fois. Retire-les du lot où ils n\'étaient pas.'),
+        'attention', '⚠️') : '') +
+      '<div class="carte serree">' + d.colis.map(function (c) {
+        var dbl = (c.aussi_dans || []).length;
+        return '<div class="total" style="align-items:center"><span class="l">' +
+            e(c.tracking) + ' · ' + lb(c.poids_lb) +
+            (dbl ? '<br><span style="font-size:12px;color:var(--orange);font-weight:650">' +
+              '⚠️ aussi dans ' + c.aussi_dans.map(e).join(', ') + '</span>' : '') +
+          '</span><span style="display:flex;align-items:center;gap:8px;flex:none">' +
+            (c.quote_part_gdes ? n0(c.quote_part_gdes) + ' HTG' : '—') +
+            (retirable ? '<button class="btn vide petit" style="width:36px;margin:0;padding:5px 0" ' +
+              'title="Retirer du lot" onclick="retirerColisLot(\'' + e(l.lot_id) + '\', \'' +
+              e(c.tracking) + '\')">✕</button>' : '') +
           '</span></div>';
       }).join('') +
-      (d.colis.length > 60 ? '<div class="total"><span class="l">… et ' +
-        (d.colis.length - 60) + ' autres</span><span></span></div>' : '') +
       '</div>';
   }
 
@@ -5248,7 +5264,7 @@ function chercherCandidatsLot() {
     if (Cand.cle !== cle || !document.getElementById('lc-cand')) return;
     Cand.liste = d.colis || [];
     Cand.coches = {};
-    Cand.liste.forEach(function (c) { if (!c.deja_meme_trajet) Cand.coches[c.tracking] = true; });
+    Cand.liste.forEach(function (c) { if (!c.bloque) Cand.coches[c.tracking] = true; });
     rendreCandidatsLot(d);
   }).catch(function (err) {
     if (Cand.cle !== cle) return;
@@ -5276,11 +5292,16 @@ function rendreCandidatsLot(d) {
     '</div>' +
     Cand.liste.map(function (c) {
       var ailleurs = (c.autres_lots || []).map(function (x) {
-        return (x.meme_trajet ? '⚠️ déjà dans ' : 'aussi dans ') + e(x.lot_id) +
-               ' (' + e(x.trajet) + ')';
+        return (x.meme_type ? '🔒 déjà dans ' : 'aussi dans ') + e(x.lot_id) +
+               ' (' + e(String(x.type_lot || '').toLowerCase()) + ', ' + e(x.trajet) + ')';
       }).join(' · ');
-      return '<label class="ligne" style="cursor:pointer;gap:10px">' +
+      /* Déjà dans un lot du même type : le serveur le refuserait. On le
+         montre — pour qu'on sache où il est — mais on ne le laisse pas
+         cocher. */
+      return '<label class="ligne" style="cursor:' + (c.bloque ? 'default;opacity:.6' : 'pointer') +
+        ';gap:10px">' +
         '<input type="checkbox" style="width:20px;height:20px;flex:none" ' +
+          (c.bloque ? 'disabled ' : '') +
           (Cand.coches[c.tracking] ? 'checked ' : '') +
           'onchange="basculerCandidat(\'' + e(c.tracking) + '\', this.checked)">' +
         '<div class="corps">' +
@@ -5289,7 +5310,7 @@ function rendreCandidatsLot(d) {
           '<div class="t2" style="white-space:normal">' + lb(c.poids_lb) + ' · ' +
             e(c.ville_destination) + ' · ' + e(c.libelle) + '</div>' +
           (ailleurs ? '<div class="t2" style="white-space:normal;color:' +
-            (c.deja_meme_trajet ? 'var(--orange)' : 'var(--doux)') + '">' + ailleurs + '</div>' : '') +
+            (c.bloque ? 'var(--orange)' : 'var(--doux)') + '">' + ailleurs + '</div>' : '') +
         '</div></label>';
     }).join('') +
     '<div class="rangee-btn" style="margin-top:8px">' +
@@ -5308,9 +5329,9 @@ function basculerCandidat(t, oui) {
 
 function cocherTousCandidats(oui) {
   Cand.coches = {};
-  if (oui) Cand.liste.forEach(function (c) { Cand.coches[c.tracking] = true; });
+  if (oui) Cand.liste.forEach(function (c) { if (!c.bloque) Cand.coches[c.tracking] = true; });
   var boites = document.querySelectorAll('#lc-cand input[type=checkbox]');
-  for (var i = 0; i < boites.length; i++) boites[i].checked = !!oui;
+  for (var i = 0; i < boites.length; i++) boites[i].checked = !!oui && !boites[i].disabled;
   majBoutonCandidats();
 }
 
@@ -5348,6 +5369,20 @@ function validerAjoutColisLot(id) {
   envoyerAjoutLot(id, liste, document.getElementById('lc-btn'), z);
 }
 
+/**
+ * Retirer un colis entré par erreur. Le colis ne bouge pas ; seul son
+ * rattachement au lot s'efface, et le coût du lot se répartit sur ceux
+ * qui restent.
+ */
+function retirerColisLot(id, tk) {
+  if (!confirm('Retirer ' + tk + ' du lot ' + id + ' ?\n\nLe colis lui-même ' +
+               'n\'est pas supprimé : il sort seulement de ce lot.')) return;
+  api('lot_retirer_colis', { lot_id: id, tracking: tk }).then(function (d) {
+    toast(d.message || (tk + ' retiré.'), 'ok');
+    ouvrirLot(id);
+  }).catch(function (err) { toast(err.message, 'ko'); });
+}
+
 function envoyerAjoutLot(id, liste, b, z) {
   var texte = b.textContent;
   b.disabled = true; b.textContent = 'Ajout…';
@@ -5355,7 +5390,22 @@ function envoyerAjoutLot(id, liste, b, z) {
   api('lot_ajouter_colis', { lot_id: id, trackings: JSON.stringify(liste) })
   .then(function (d) {
     bip();
-    toast((d.nb_ajoutes || liste.length) + ' colis ajouté(s).', 'ok');
+    var refus = d.ignores || [];
+    if (refus.length && !d.nb_ajoutes) {
+      /* Rien n'est entré : on reste sur la fenêtre et on dit pourquoi,
+         colis par colis. */
+      b.disabled = false; b.textContent = texte;
+      /* bloc() échappe son texte : pas de balise ici, des séparateurs. */
+      z.innerHTML = bloc('Aucun colis ajouté. ' + refus.map(function (r) {
+        return r.tracking + ' — ' + r.motif;
+      }).join(' · '), 'ko', '⛔');
+      return;
+    }
+    toast(d.nb_ajoutes + ' colis ajouté(s)' + (refus.length
+      ? ', ' + refus.length + ' refusé(s) : ' + refus.slice(0, 3).map(function (r) {
+          return r.tracking + ' (' + r.motif + ')'; }).join(', ') +
+        (refus.length > 3 ? '…' : '')
+      : '') + '.', refus.length ? 'ko' : 'ok');
     /* PAS de fermerModale() avant : son history.back() arrive une
        fraction de seconde plus tard, quand le lot est déjà rouvert, et
        le referme. Le lot disparaissait après chaque ajout. modale()
@@ -5704,7 +5754,7 @@ function sectionStock(titre, bloc2, icone) {
  * « inconnue », un écran vide, un champ qui ne s'enregistre pas. Cette
  * vérification transforme tout ça en une phrase claire.
  */
-var VERSION_ATTENDUE = '2026-12-20.1';
+var VERSION_ATTENDUE = '2026-12-21.1';
 
 function verifierVersion() {
   return api('diag').then(function (d) {
