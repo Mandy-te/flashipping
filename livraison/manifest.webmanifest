@@ -1,0 +1,33 @@
+{
+  "name": "Flashipping Livraison",
+  "short_name": "Livraison",
+  "description": "Les livraisons à domicile : demandes, courses et remise des colis.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0A3D8F",
+  "theme_color": "#0A3D8F",
+  "lang": "fr",
+  "dir": "ltr",
+  "icons": [
+    {
+      "src": "icone-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icone-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icone-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
