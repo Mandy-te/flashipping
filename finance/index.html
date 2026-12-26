@@ -1799,7 +1799,9 @@ function champMontant(id) {
       '<option value="Gourdes">Gourdes</option>' +
       '<option value="USD">Dollars</option></select></label>' +
   '</div>' +
-  '<div id="' + id + '-conv" class="total" style="margin-top:-6px"></div>';
+  '<div id="' + id + '-conv" class="total" style="margin-top:-6px"></div>' +
+  '<div id="' + id + '-conv-note" style="font-size:12px;color:var(--doux);' +
+    'margin:-2px 0 10px;line-height:1.45"></div>';
 }
 
 /**
@@ -1828,6 +1830,27 @@ function majConversion(id) {
   var perso = document.getElementById(id + '-taux');
   if (perso && perso.value) taux = Number(perso.value);
 
+  /* Une DÉPENSE en dollars, sans taux saisi : le serveur sort les
+     dollars au taux moyen auquel ils sont entrés en caisse. L'aperçu
+     montre ce chiffre-là — pas un taux du jour qui ne sera pas appliqué. */
+  var c = Saisie.caisses;
+  var tauxLivres = c && Number(c.caisse_usd) > 0.005
+    ? Number(c.usd_en_gdes_livres) / Number(c.caisse_usd) : 0;
+  if (Saisie.type === 'depense' && dev === 'USD' && !(perso && perso.value) && tauxLivres > 0) {
+    z.innerHTML = '<span class="l">Au taux de tes dollars (' + n2(tauxLivres) + ')</span>' +
+      '<b>' + htg(m * tauxLivres) + '</b>';
+    var note = document.getElementById(id + '-conv-note');
+    if (note) note.innerHTML = (m > Number(c.caisse_usd) + 0.005
+      ? '<span style="color:var(--rouge)">Tu n\'as que ' + usd(c.caisse_usd) +
+        ' en caisse.</span> '
+      : '') +
+      'Tes dollars sont entrés à ' + n2(tauxLivres) + ' en moyenne : ils ressortent au même ' +
+      'taux. Le taux du jour (' + n0(achat) + ') ne compte qu\'au moment où tu les changes.';
+    return;
+  }
+  var note2 = document.getElementById(id + '-conv-note');
+  if (note2) note2.innerHTML = '';
+
   z.innerHTML = dev === 'USD'
     ? '<span class="l">Au taux ' + n0(taux) + '</span><b>' + htg(m * taux) + '</b>'
     : '<span class="l">Au taux ' + n0(taux) + '</span><b>' + usd(m / taux) + '</b>';
@@ -1848,7 +1871,14 @@ function rendreFormulaire() {
   if (Saisie.type === 'contribution') chargerAssociesPourApport();
   /* Après le innerHTML, pas dans formDepense() : le <select> doit
      exister dans la page avant qu'on le remplisse. */
-  if (Saisie.type === 'depense') remplirLotsDepense();
+  if (Saisie.type === 'depense') {
+    remplirLotsDepense();
+    /* La caisse, pour l'aperçu d'une dépense en dollars. */
+    api('soldes').then(function (d) {
+      Saisie.caisses = d.caisses || null;
+      if (document.getElementById('dp-montant')) majConversion('dp');
+    }).catch(function () {});
+  }
 }
 
 function formDepense() {
@@ -1861,8 +1891,8 @@ function formDepense() {
       }).join('') + '</select></label>' +
     champMontant('dp') +
     '<label class="champ"><span>Taux appliqué <span style="font-weight:400">' +
-      '— laisse vide pour le taux du jour</span></span>' +
-      '<input type="number" id="dp-taux" step="1" inputmode="decimal" ' +
+      '— laisse vide : en dollars, celui auquel tes dollars sont entrés</span></span>' +
+      '<input type="number" id="dp-taux" step="0.01" inputmode="decimal" ' +
       'oninput="majConversion(\'dp\')"></label>' +
     '<label class="champ"><span>Date</span>' +
       '<input type="date" id="dp-date" value="' + aujourdhui() + '"></label>' +
@@ -4773,7 +4803,7 @@ function validerCode() {
  * « inconnue », un écran vide, un champ qui ne s'enregistre pas. Cette
  * vérification transforme tout ça en une phrase claire.
  */
-var VERSION_ATTENDUE = '2026-12-21.2';
+var VERSION_ATTENDUE = '2026-12-25.1';
 
 function verifierVersion() {
   return api('diag').then(function (d) {
