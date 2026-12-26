@@ -1,0 +1,909 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0A3D8F">
+<meta name="robots" content="noindex">
+<title>Flashipping — Livraison</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icone-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<style>
+/* ═══════════════════════════════════════════════════════════════
+   Même grammaire visuelle que les autres applications, en-tête
+   bleu vif. Deux usages, deux densités : l'équipe lit des listes
+   au bureau, le livreur appuie d'un pouce, en plein soleil, le
+   casque sur la tête. Ses boutons sont donc plus grands.
+   ═══════════════════════════════════════════════════════════════ */
+:root{
+  --marine:#0A3D8F; --vif:#1457C4; --jaune:#FFC629; --encre-jaune:#3A2A00;
+  --vert:#1B7F4B; --rouge:#C62828;
+  --fond:#F1F5FB; --bord:#D3DEEE; --texte:#0D1B33; --doux:#55657F;
+  --haut:env(safe-area-inset-top,0px); --bas:env(safe-area-inset-bottom,0px);
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0}
+body{font:16px/1.45 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
+  background:var(--fond);color:var(--texte);overscroll-behavior-y:none}
+input,select,textarea,button{font:inherit;color:inherit}
+button{cursor:pointer}
+a{color:var(--vif)}
+:focus-visible{outline:3px solid var(--jaune);outline-offset:2px}
+
+#app{min-height:100vh;display:flex;flex-direction:column}
+.entete{background:var(--marine);color:#fff;padding:calc(var(--haut) + 10px) 14px 10px;
+  display:flex;align-items:center;gap:10px;position:sticky;top:0;z-index:30}
+.entete h1{font-size:17px;margin:0;font-weight:700;flex:1;min-width:0}
+.entete .sous{font-size:12px;opacity:.82;font-weight:400;display:block}
+.btn-entete{background:rgba(255,255,255,.16);border:0;color:#fff;width:44px;height:44px;
+  border-radius:10px;font-size:18px;flex:none}
+main{flex:1;padding:14px 12px calc(96px + var(--bas));max-width:640px;margin:0 auto;width:100%}
+nav{position:fixed;left:0;right:0;bottom:0;z-index:30;background:#fff;border-top:1px solid var(--bord);
+  display:flex;padding-bottom:var(--bas)}
+nav button{flex:1;background:none;border:0;padding:9px 2px 8px;display:flex;flex-direction:column;
+  align-items:center;gap:3px;font-size:12px;color:var(--doux);font-weight:600}
+nav button .ic{font-size:21px;line-height:1}
+nav button.actif{color:var(--marine);box-shadow:inset 0 3px 0 var(--marine)}
+
+.carte{background:#fff;border:1px solid var(--bord);border-radius:12px;padding:15px;margin-bottom:12px}
+.titre-section{font-size:14px;font-weight:700;color:var(--doux);margin:22px 2px 9px}
+.titre-section:first-child{margin-top:2px}
+
+label.champ{display:block;margin-bottom:13px}
+label.champ > span{display:block;font-size:13px;font-weight:650;color:var(--doux);margin-bottom:5px}
+input:not([type=checkbox]):not([type=radio]),select,textarea{width:100%;padding:13px 12px;
+  border:1.5px solid var(--bord);border-radius:10px;background:#fff;font-size:16px}
+input:focus,select:focus,textarea:focus{outline:0;border-color:var(--vif);box-shadow:0 0 0 3px rgba(20,87,196,.18)}
+
+.btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:50px;
+  padding:13px 14px;border:0;border-radius:11px;background:var(--vif);color:#fff;font-weight:750;
+  font-size:16px;text-decoration:none;text-align:center}
+.btn:active{transform:scale(.985)}
+.btn:disabled{opacity:.45}
+.btn.jaune{background:var(--jaune);color:var(--encre-jaune)}
+.btn.vert{background:var(--vert)}
+.btn.vide{background:#fff;color:var(--marine);border:1.5px solid var(--bord);font-weight:650}
+.btn.danger{background:#fff;color:var(--rouge);border:1.5px solid #EBC4C4;font-weight:650}
+.btn + .btn{margin-top:9px}
+.duo{display:flex;gap:9px}
+.duo > *{flex:1;margin-top:0 !important}
+
+.ligne{display:flex;align-items:center;gap:11px;width:100%;text-align:left;background:#fff;
+  border:1px solid var(--bord);border-radius:11px;padding:13px;margin-bottom:8px}
+.ligne .corps{min-width:0;flex:1}
+.ligne .t1{font-weight:700;font-size:15.5px;line-height:1.3}
+.ligne .t2{font-size:13px;color:var(--doux);margin-top:2px;line-height:1.4}
+.ligne input[type=checkbox],.ligne input[type=radio]{width:22px;height:22px;accent-color:var(--vif);flex:none}
+
+.etat{flex:none;font-size:12.5px;font-weight:700;padding:5px 9px;border-radius:7px;white-space:nowrap}
+.etat.position_attendue{background:#EDF0F5;color:#44546D}
+.etat.demandee{background:var(--jaune);color:var(--encre-jaune)}
+.etat.prete{background:#FFE3C2;color:#6E3700}
+.etat.assignee,.etat.en_route{background:#DCE9FF;color:#0A3D8F}
+.etat.livree{background:#DDF3E5;color:#145A32}
+.etat.annulee{background:#F3E3E3;color:#7E2323}
+
+.msg{padding:12px 13px;border-radius:11px;margin-bottom:12px;font-size:14.5px;line-height:1.45}
+.msg.ko{background:#FFEBEE;color:#8E1F1F}
+.msg.info{background:#E5EEFC;color:#0D3C6E}
+.msg.attention{background:#FFF3CF;color:#5E4100}
+.msg.ok{background:#E1F4E8;color:#145A32}
+
+.rien{text-align:center;padding:44px 22px;color:var(--doux)}
+.chargement{text-align:center;padding:30px;color:var(--doux);font-size:14.5px}
+.tourne{display:inline-block;width:18px;height:18px;border:2.5px solid var(--bord);
+  border-top-color:var(--vif);border-radius:50%;animation:t .7s linear infinite;vertical-align:-4px;margin-right:8px}
+@keyframes t{to{transform:rotate(360deg)}}
+
+.total{display:flex;justify-content:space-between;gap:14px;padding:8px 0;font-size:15px}
+.total + .total{border-top:1px solid var(--bord)}
+.total > :first-child{color:var(--doux)}
+.total > :last-child{text-align:right;font-weight:600;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.total.gros{font-size:19px;font-weight:800}
+.total.gros > *{color:var(--texte) !important;font-weight:800 !important}
+
+/* Le repère d'abord : c'est ce que le livreur lit en roulant doucement. */
+.course h2{font-size:20px;margin:0;line-height:1.25}
+.repere{font-size:18px;font-weight:600;line-height:1.4;margin:11px 0;overflow-wrap:anywhere}
+.photos{display:flex;gap:8px;margin:12px 0;overflow-x:auto}
+.photos button{flex:1 0 46%;height:150px;border:0;border-radius:10px;padding:0;overflow:hidden;background:#E3EAF5}
+.photos button:only-child{flex-basis:100%}
+.photos img{width:100%;height:100%;object-fit:cover;display:block}
+.code{width:100%;text-align:center;font-size:34px !important;letter-spacing:16px;font-weight:800;padding-left:28px !important}
+
+.histo{list-style:none;margin:0;padding:0;font-size:14px}
+.histo li{padding:9px 0;border-top:1px solid var(--bord)}
+.histo li:first-child{border-top:0}
+.histo small{display:block;color:var(--doux);font-size:12.5px}
+
+.voile{position:fixed;inset:0;background:rgba(9,24,54,.55);z-index:60;display:flex;align-items:flex-end;justify-content:center}
+.modale{background:#fff;width:100%;max-width:600px;border-radius:16px 16px 0 0;max-height:94vh;overflow-y:auto;
+  padding:18px 16px calc(20px + var(--bas))}
+.modale h3{margin:0 44px 14px 0;font-size:19px;line-height:1.3}
+.fermer{float:right;width:44px;height:44px;margin:-8px -6px 0 0;border:0;background:#EDF1F8;border-radius:50%;font-size:17px}
+.plein{position:fixed;inset:0;z-index:70;background:#000;display:grid;place-items:center;border:0;padding:0;width:100%}
+.plein img{max-width:100%;max-height:100%}
+
+#bandeau{background:#5E4100;color:#fff;padding:9px 13px;font-size:14px;font-weight:600;display:none}
+#bandeau.vu{display:block}
+/* En haut : en bas, il cacherait le bouton qu'on cherche. */
+#toast{position:fixed;left:12px;right:12px;top:calc(var(--haut) + 8px);z-index:80;pointer-events:none}
+#toast div{background:var(--texte);color:#fff;padding:13px 15px;border-radius:11px;font-size:15px;font-weight:600;margin-top:8px}
+#toast div.ko{background:var(--rouge)}
+#toast div.ok{background:var(--vert)}
+@media (prefers-reduced-motion:reduce){*{animation-duration:1.6s !important;transition:none !important}}
+</style>
+</head>
+<body>
+<div id="bandeau" role="status"></div>
+<div id="app"></div>
+<div id="modale"></div>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+'use strict';
+
+/* ═══════════════════════════════════════════════════════════════════
+   FLASHIPPING — LIVRAISON
+
+   Une application, deux personnes.
+
+   L'ÉQUIPE voit les demandes, encaisse, confie la course. L'argent
+   passe par la même facture que l'écran « Livrer » de Logistique.
+
+   LE LIVREUR voit ses courses, et rien d'autre. Le serveur ne lui
+   envoie ni montant, ni code de remise, ni adresse d'une course finie.
+
+   HORS LIGNE : le livreur garde ses courses en cours et leurs photos
+   sur son téléphone, et peut noter une remise. Elle part au retour du
+   réseau, et c'est là seulement que le code est vérifié : l'écran le
+   dit. L'équipe, elle, travaille en ligne.
+   ═══════════════════════════════════════════════════════════════════ */
+
+var APP = 'livraison';
+var CLE_URL = 'fls_api_url', CLE_TOKEN = 'fls_liv_token', CLE_IDENT = 'fls_liv_ident',
+    CLE_CONFIG = 'fls_liv_config', CLE_COURSES = 'fls_liv_courses', CLE_FILE = 'fls_liv_file',
+    PHOTO = 'fls_liv_photo_';
+
+var S = {
+  lire: function (c, d) { try { var v = localStorage.getItem(c); return v === null ? d : v; } catch (x) { return d; } },
+  ecrire: function (c, v) { try { localStorage.setItem(c, v); return true; } catch (x) { return false; } },
+  effacer: function (c) { try { localStorage.removeItem(c); } catch (x) {} },
+  json: function (c, d) { try { return JSON.parse(localStorage.getItem(c)) || d; } catch (x) { return d; } },
+  cles: function () { try { return Object.keys(localStorage); } catch (x) { return []; } }
+};
+
+var Etat = { url: S.lire(CLE_URL, ''), token: S.lire(CLE_TOKEN, ''), config: S.json(CLE_CONFIG, null), onglet: '' };
+var File = { liste: S.json(CLE_FILE, []), enCours: false };
+
+
+// ═══════════════════════════════════════════════════════════════════
+//  API
+// ═══════════════════════════════════════════════════════════════════
+
+function api(action, params) {
+  if (!Etat.url) return Promise.reject(new Error('Aucune adresse d\'API configurée.'));
+  if (!navigator.onLine) { var h = new Error('Pas de réseau.'); h.reseau = true; return Promise.reject(h); }
+  var corps = Object.assign({ action: action }, params || {});
+  if (Etat.token) corps.token = Etat.token;
+
+  // text/plain : Apps Script ne répond pas au préalable CORS
+  return fetch(Etat.url, { method: 'POST', redirect: 'follow',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(corps) })
+  .then(function (r) { return r.text(); }, function () {
+    var x = new Error('Pas de réseau.'); x.reseau = true; throw x;
+  })
+  .then(function (txt) {
+    var d;
+    try { d = JSON.parse(txt); }
+    catch (x) { throw new Error('Le serveur a renvoyé une page au lieu d\'une réponse. Réessaie dans un instant.'); }
+    if (d.ok === false) {
+      if (/Session (expirée|requise)|Jeton|Compte désactivé/i.test(d.erreur)) deconnecter(true);
+      var er = new Error(d.erreur || 'Erreur inconnue.'); er.metier = true; throw er;
+    }
+    return d.data;
+  });
+}
+
+
+// ═══════════════════════════════════════════════════════════════════
+//  OUTILS
+// ═══════════════════════════════════════════════════════════════════
+
+function e(s) {
+  return String(s === null || s === undefined ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+function $(id) { return document.getElementById(id); }
+function val(id) { var x = $(id); return x ? x.value.trim() : ''; }
+function usd(v) {
+  return (Math.round((Number(v) || 0) * 100) / 100).toLocaleString('fr-FR',
+    { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' $';
+}
+function htg(v) { return Math.round(Number(v) || 0).toLocaleString('fr-FR') + ' HTG'; }
+function km(v) { return v === null || v === undefined ? '' : String(v).replace('.', ',') + '\u00a0km'; }
+function quand(iso) {
+  if (!iso) return '';
+  var d = new Date(iso), auj = new Date();
+  var h = d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+  if (d.toDateString() === auj.toDateString()) return 'aujourd\'hui à ' + h;
+  return d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) + ' à ' + h;
+}
+function msg(t, genre) { return '<div class="msg ' + (genre || 'info') + '">' + e(t) + '</div>'; }
+function chargement(t) { return '<div class="chargement"><span class="tourne"></span>' + e(t || 'Chargement…') + '</div>'; }
+function toast(t, genre) {
+  var d = document.createElement('div'); if (genre) d.className = genre; d.textContent = t;
+  var z = $('toast'); while (z.children.length > 1) z.firstChild.remove();
+  z.appendChild(d); setTimeout(function () { d.remove(); }, genre === 'ko' ? 6000 : 3200);
+}
+function droit(d) { return !!(Etat.config && Etat.config.session && Etat.config.session.droits[d]); }
+function poser(h) { var c = $('contenu'); if (c) c.innerHTML = h; }
+
+/** Un bouton qui travaille se désactive : un double appui ne doit pas
+ *  encaisser deux fois. */
+function faire(bouton, promesse, apres, sortie) {
+  var texte = bouton ? bouton.innerHTML : '';
+  if (bouton) { bouton.disabled = true; bouton.innerHTML = '<span class="tourne"></span>Un instant…'; }
+  return promesse.then(function (d) { if (apres) apres(d); return d; }).catch(function (er) {
+    if (bouton && document.contains(bouton)) { bouton.disabled = false; bouton.innerHTML = texte; }
+    var z = sortie && $(sortie);
+    if (z) z.innerHTML = msg(er.message, 'ko'); else toast(er.message, 'ko');
+  });
+}
+
+
+// ═══════════════════════════════════════════════════════════════════
+//  SQUELETTE
+// ═══════════════════════════════════════════════════════════════════
+
+function onglets() {
+  var o = [];
+  if (droit('gerer_livraisons')) o.push({ id: 'file', ic: '📋', nom: 'Demandes' });
+  if (droit('livrer_domicile'))  o.push({ id: 'courses', ic: '🛵', nom: 'Mes courses' });
+  if (droit('gerer_parametres_metier')) o.push({ id: 'reglages', ic: '⚙️', nom: 'Réglages' });
+  return o;
+}
+
+function dessiner() {
+  if (!Etat.url) return ecranReglage();
+  if (!Etat.token) return ecranConnexion();
+  if (!Etat.config) {
+    $('app').innerHTML = entete('Livraison', '') + '<main id="contenu">' + chargement() + '</main>';
+    return chargerConfig().then(dessiner).catch(function (er) {
+      if (Etat.token) poser(msg(er.message, 'ko') + '<button class="btn vide" onclick="dessiner()">Réessayer</button>');
+    });
+  }
+  var o = onglets();
+  if (!o.some(function (x) { return x.id === Etat.onglet; })) Etat.onglet = o.length ? o[0].id : '';
+  var ici = o.filter(function (x) { return x.id === Etat.onglet; })[0];
+  $('app').innerHTML = entete(ici ? ici.nom : 'Livraison', Etat.config.session.nom) +
+    '<main id="contenu">' + chargement() + '</main>' +
+    (o.length > 1 ? '<nav>' + o.map(function (x) {
+      return '<button class="' + (x.id === Etat.onglet ? 'actif' : '') + '" onclick="allerA(\'' + x.id + '\')">' +
+        '<span class="ic" aria-hidden="true">' + x.ic + '</span>' + e(x.nom) + '</button>';
+    }).join('') + '</nav>' : '');
+  bandeau();
+  rendre();
+}
+
+function entete(titre, sous) {
+  return '<header class="entete"><h1>' + e(titre) + (sous ? '<span class="sous">' + e(sous) + '</span>' : '') + '</h1>' +
+    (Etat.token ? '<button class="btn-entete" aria-label="Actualiser" onclick="rendre()">↻</button>' +
+      '<button class="btn-entete" aria-label="Mon compte" onclick="monCompte()">👤</button>' : '') + '</header>';
+}
+function allerA(id) { Etat.onglet = id; dessiner(); window.scrollTo(0, 0); }
+function rendre() {
+  if (Etat.onglet === 'file') return ongletFile();
+  if (Etat.onglet === 'courses') return ongletCourses();
+  if (Etat.onglet === 'reglages') return ongletReglages();
+  poser('<div class="rien">Aucun écran pour ce compte.</div>');
+}
+
+function bandeau() {
+  var b = $('bandeau'), n = File.liste.filter(function (x) { return !x.refus; }).length;
+  var att = n > 1 ? n + ' remises en attente' : n ? 'une remise en attente' : '';
+  var t = !navigator.onLine ? 'Hors ligne' + (att ? ', ' + att : '')
+        : att ? att.charAt(0).toUpperCase() + att.slice(1) + ' d\'envoi' : '';
+  b.textContent = t; b.className = t ? 'vu' : '';
+}
+
+function ouvrir(h) {
+  $('modale').innerHTML = '<div class="voile" onclick="if(event.target===this)fermer()"><div class="modale" role="dialog" aria-modal="true">' +
+    '<button class="fermer" aria-label="Fermer" onclick="fermer()">✕</button>' + h + '</div></div>';
+  if (!history.state || !history.state.modale) history.pushState({ modale: true }, '');
+}
+function fermerDom() { $('modale').innerHTML = ''; }
+function fermer() { fermerDom(); if (history.state && history.state.modale) history.back(); }
+window.addEventListener('popstate', function () { fermerDom(); });
+document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && $('modale').innerHTML) fermer(); });
+
+
+// ═══════════════════════════════════════════════════════════════════
+//  CONNEXION
+// ═══════════════════════════════════════════════════════════════════
+
+function ecranReglage() {
+  $('app').innerHTML = entete('Flashipping Livraison', 'Première ouverture') + '<main><div class="carte">' +
+    msg('Colle l\'adresse de l\'API, la même que pour les autres applications. Elle finit par /exec.') +
+    '<label class="champ"><span>Adresse de l\'API</span><input type="url" id="in-url" autocomplete="off" autocapitalize="off" ' +
+      'spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec"></label>' +
+    '<div id="r-url"></div><button class="btn" id="b-url" onclick="validerUrl()">Continuer</button></div></main>';
+}
+function validerUrl() {
+  var v = val('in-url');
+  if (!/^https:\/\/script\.google\.com\/macros\/s\/[^\/]+\/exec$/.test(v)) {
+    $('r-url').innerHTML = msg('Cette adresse n\'est pas la bonne : elle doit commencer par https://script.google.com et finir par /exec.', 'ko'); return;
+  }
+  Etat.url = v;
+  faire($('b-url'), api('diag').then(function (d) {
+    if (!d.modules || !d.modules.livraison) throw new Error('L\'API répond, mais Livraison.gs n\'y est pas. Colle le fichier, puis redéploie en « Nouvelle version ».');
+  }).catch(function (er) { Etat.url = ''; throw er; }), function () { S.ecrire(CLE_URL, v); dessiner(); }, 'r-url');
+}
+
+function ecranConnexion() {
+  $('app').innerHTML = entete('Flashipping Livraison', '') + '<main><div class="carte">' +
+    '<label class="champ"><span>Ton numéro de téléphone</span><input type="text" id="in-ident" inputmode="tel" autocomplete="username" ' +
+      'autocapitalize="off" value="' + e(S.lire(CLE_IDENT, '')) + '"></label>' +
+    '<label class="champ"><span>Ton code à 6 chiffres</span><input type="password" id="in-code" inputmode="numeric" maxlength="6" ' +
+      'autocomplete="current-password" style="text-align:center;font-size:25px;letter-spacing:9px;font-weight:700"></label>' +
+    '<div id="r-login"></div><button class="btn" id="b-login" onclick="connecter()">Entrer</button></div></main>';
+  $('in-code').addEventListener('input', function () { if (this.value.length === 6) connecter(); });
+}
+function connecter() {
+  var id = val('in-ident'), code = val('in-code');
+  if (!id || !/^\d{6}$/.test(code)) { $('r-login').innerHTML = msg('Entre ton numéro et tes six chiffres.', 'ko'); return; }
+  if ($('b-login').disabled) return;
+  faire($('b-login'), api('login', { identifiant: id, code: code, app: APP }).then(function (d) {
+    Etat.token = d.token; S.ecrire(CLE_TOKEN, d.token); S.ecrire(CLE_IDENT, id);
+    return chargerConfig();
+  }), function () { dessiner(); ouvrirDepuisLien(); viderFile(); }, 'r-login').then(function () {
+    if ($('in-code')) $('in-code').value = '';
+  });
+}
+function chargerConfig() {
+  return api('livraison_config').then(function (d) {
+    Etat.config = d; S.ecrire(CLE_CONFIG, JSON.stringify(d)); return d;
+  });
+}
+
+/** Se déconnecter efface les adresses et les photos de l'appareil. Une
+ *  remise notée hors ligne, elle, reste : la perdre laisserait un colis
+ *  livré marqué « en route ». */
+function deconnecter(subi) {
+  S.effacer(CLE_TOKEN); S.effacer(CLE_CONFIG); S.effacer(CLE_COURSES);
+  S.cles().forEach(function (k) { if (k.indexOf(PHOTO) === 0) S.effacer(k); });
+  Etat.token = ''; Etat.config = null; Etat.onglet = '';
+  fermerDom(); dessiner();
+  if (subi) toast('Reconnecte-toi pour continuer.');
+}
+function monCompte() {
+  var s = Etat.config ? Etat.config.session : {};
+  ouvrir('<h3>' + e(s.nom || 'Mon compte') + '</h3>' + msg(s.role_libelle || '') +
+    '<label class="champ"><span>Code actuel</span><input type="password" id="mc-a" inputmode="numeric" maxlength="6"></label>' +
+    '<label class="champ"><span>Nouveau code à 6 chiffres</span><input type="password" id="mc-n" inputmode="numeric" maxlength="6"></label>' +
+    '<div id="r-mc"></div><button class="btn vide" id="b-mc" onclick="changerCode()">Changer mon code</button>' +
+    '<button class="btn danger" onclick="fermer();deconnecter()">Se déconnecter</button>');
+}
+function changerCode() {
+  faire($('b-mc'), api('changer_code', { ancien_code: val('mc-a'), nouveau_code: val('mc-n') }),
+    function () { fermer(); toast('Code changé.', 'ok'); }, 'r-mc');
+}
+
+
+// ═══════════════════════════════════════════════════════════════════
+//  LE LIVREUR
+// ═══════════════════════════════════════════════════════════════════
+
+var Courses = S.json(CLE_COURSES, { courses: [], faites: [] });
+
+function ongletCourses() {
+  peindreCourses();
+  if (!navigator.onLine) return;
+  api('livraison_courses').then(function (d) {
+    Courses = d; S.ecrire(CLE_COURSES, JSON.stringify(d));
+    /* Les photos d'une course qui n'est plus la sienne quittent le téléphone. */
+    var ids = d.courses.map(function (c) { return PHOTO + c.livraison_id + '_'; });
+    S.cles().forEach(function (k) {
+      if (k.indexOf(PHOTO) === 0 && !ids.some(function (p) { return k.indexOf(p) === 0; })) S.effacer(k);
+    });
+    if (Etat.onglet === 'courses') peindreCourses();
+  }).catch(function (er) { if (er.metier && Etat.token) poser(msg(er.message, 'ko')); });
+}
+
+function peindreCourses() {
+  var h = File.liste.filter(function (x) { return x.refus; }).map(function (x) {
+    return '<div class="msg ko"><b>' + e(x.id) + '</b> : la remise notée hors ligne a été refusée. ' + e(x.refus) +
+      '<button class="btn vide" style="margin-top:10px" onclick="oublierRefus(\'' + e(x.id) + '\')">J\'ai compris</button></div>';
+  }).join('');
+  var enAttente = {}; File.liste.forEach(function (x) { if (!x.refus) enAttente[x.id] = true; });
+
+  Courses.courses.forEach(function (c) { h += enAttente[c.livraison_id] ? carteAttente(c) : carteCourse(c); });
+  if (!Courses.courses.length) {
+    h += '<div class="rien">Aucune course pour le moment.<br>Dès qu\'on t\'en confie une, elle apparaît ici.</div>';
+  }
+  if (Courses.faites && Courses.faites.length) {
+    h += '<div class="titre-section">Remises aujourd\'hui</div><div class="carte">' + Courses.faites.map(function (f) {
+      return '<div class="total"><span>' + e(f.livraison_id) + ', ' + f.nb_colis + ' colis</span><span>' + e(quand(f.date_remise)) + '</span></div>';
+    }).join('') + '</div>';
+  }
+  poser(h);
+  Courses.courses.forEach(function (c) { if (!enAttente[c.livraison_id]) chargerPhotos(c.livraison_id, c.nb_photos); });
+}
+
+function carteAttente(c) {
+  return '<div class="carte"><b>' + e(c.contact_nom) + '</b><p style="margin:6px 0 0">Remise notée. Elle partira dès que le réseau revient, ' +
+    'et le code sera vérifié à ce moment-là.</p></div>';
+}
+
+function lienCarte(c) {
+  return 'https://www.google.com/maps/dir/?api=1&destination=' + c.latitude + ',' + c.longitude;
+}
+
+function carteCourse(c) {
+  var route = c.statut === 'en_route', id = e(c.livraison_id);
+  var bonjou = 'Bonjou ' + c.contact_nom + ', se livrè Flashipping. ' +
+    (route ? 'Mwen an wout ak koli ou.' : 'Mwen pral pran wout ak koli ou.') + ' Prepare kòd livrezon ou an.';
+  return '<article class="carte course">' +
+    '<div style="display:flex;gap:10px;align-items:flex-start"><div style="flex:1;min-width:0"><h2>' + e(c.contact_nom) + '</h2>' +
+      '<div style="color:var(--doux);font-size:14px;margin-top:3px">' + id + ', ' + c.nb_colis + ' colis' +
+        (c.creneau ? ', ' + e(c.creneau.toLowerCase()) : '') + (c.distance_km ? ', ' + km(c.distance_km) : '') + '</div></div>' +
+      '<span class="etat ' + e(c.statut) + '">' + (route ? 'En route' : 'À prendre') + '</span></div>' +
+    '<p class="repere">' + e(c.repere) + '</p>' +
+    (c.remarque ? msg('« ' + c.remarque + ' »') : '') +
+    zonePhotos(c.livraison_id, c.nb_photos) +
+    '<a class="btn" target="_blank" rel="noopener" href="' + e(lienCarte(c)) + '">Itinéraire</a>' +
+    '<div class="duo" style="margin-top:9px"><a class="btn vide" href="tel:+' + e(c.contact_wa) + '">Appeler</a>' +
+      '<a class="btn vide" target="_blank" rel="noopener" href="https://wa.me/' + e(c.contact_wa) + '?text=' + encodeURIComponent(bonjou) + '">WhatsApp</a></div>' +
+    '<details style="margin:13px 0;font-size:14px"><summary style="padding:6px 0;color:var(--doux)">Vérifier les colis</summary>' +
+      c.trackings.map(function (t) { return '<div style="font-family:monospace;padding:5px 0;overflow-wrap:anywhere">' + e(t) + '</div>'; }).join('') + '</details>' +
+    (route
+      ? '<button class="btn jaune" onclick="ouvrirRemise(\'' + id + '\')">Remettre les colis</button>' +
+        '<button class="btn danger" onclick="ouvrirEchec(\'' + id + '\')">Je n\'ai pas pu livrer</button>'
+      : '<button class="btn jaune" onclick="partir(\'' + id + '\',this)">J\'ai les colis, je pars</button>') +
+  '</article>';
+}
+
+function zonePhotos(id, n) {
+  if (!n) return '';
+  var h = '<div class="photos">';
+  for (var i = 0; i < n; i++) {
+    h += '<button data-photo="' + e(id) + '_' + i + '" aria-label="Agrandir la photo ' + (i + 1) + '" onclick="agrandir(this)"></button>';
+  }
+  return h + '</div>';
+}
+function montrerPhoto(cle, src) {
+  document.querySelectorAll('[data-photo="' + cle + '"]').forEach(function (b) { b.innerHTML = '<img alt="Photo du lieu de livraison" src="' + src + '">'; });
+}
+/** Gardées sur le téléphone tant que la course est à lui : devant la
+ *  maison, il n'y a pas toujours de réseau. */
+function chargerPhotos(id, n, sansCache) {
+  for (var i = 0; i < n; i++) (function (cle, index) {
+    var garde = S.lire(PHOTO + cle, '');
+    if (garde) { montrerPhoto(cle, garde); return; }
+    api('livraison_photo', { livraison_id: id, index: index }).then(function (d) {
+      if (!/^image\/(jpeg|png|webp)$/.test(d.mime)) return;
+      var src = 'data:' + d.mime + ';base64,' + d.base64;
+      if (!sansCache) S.ecrire(PHOTO + cle, src);
+      montrerPhoto(cle, src);
+    }).catch(function () {
+      document.querySelectorAll('[data-photo="' + cle + '"]').forEach(function (b) { b.textContent = 'Photo indisponible'; });
+    });
+  })(id + '_' + i, i);
+}
+function agrandir(b) {
+  var img = b.querySelector('img'); if (!img) return;
+  var p = document.createElement('button'); p.className = 'plein'; p.setAttribute('aria-label', 'Fermer la photo');
+  p.innerHTML = '<img alt="Photo du lieu de livraison" src="' + img.src + '">';
+  p.onclick = function () { p.remove(); };
+  document.body.appendChild(p); p.focus();
+}
+
+function courseDe(id) { return Courses.courses.filter(function (c) { return c.livraison_id === id; })[0]; }
+
+function partir(id, b) {
+  faire(b, api('livraison_partir', { livraison_id: id }), function () { toast('Bonne route.', 'ok'); ongletCourses(); });
+}
+
+function ouvrirRemise(id) {
+  var c = courseDe(id); if (!c) return;
+  ouvrir('<h3>Remettre ' + c.nb_colis + ' colis à ' + e(c.contact_nom) + '</h3>' +
+    '<label class="champ"><span>Le code à 4 chiffres du client</span>' +
+    '<input id="rm-code" class="code" inputmode="numeric" maxlength="4" autocomplete="off"></label>' +
+    '<div id="r-rm"></div><button class="btn vert" id="b-rm" onclick="remettre(\'' + e(id) + '\')">Colis remis</button>' +
+    '<p style="font-size:14px;color:var(--doux);margin:14px 0 0">Le client l\'a reçu par WhatsApp. Il est aussi sur sa page de suivi. ' +
+    'S\'il ne l\'a pas, appelle l\'équipe.</p>');
+  $('rm-code').focus();
+}
+function remettre(id) {
+  var code = val('rm-code');
+  if (!/^\d{4}$/.test(code)) { $('r-rm').innerHTML = msg('Le code a quatre chiffres.', 'ko'); return; }
+  var p = { livraison_id: id, code: code, fait_le: new Date().toISOString() };
+  faire($('b-rm'), api('livraison_remettre', p).catch(function (er) {
+    if (!er.reseau) throw er;
+    File.liste = File.liste.filter(function (x) { return x.id !== id; });
+    File.liste.push({ id: id, p: p });
+    if (!S.ecrire(CLE_FILE, JSON.stringify(File.liste))) throw new Error('Ce téléphone n\'a plus de place pour noter la remise. Garde l\'écran ouvert et réessaie avec du réseau.');
+    return { attente: true };
+  }), function (d) {
+    fermer(); bandeau();
+    toast(d.attente ? 'Pas de réseau : remise notée, elle partira toute seule.' : 'Colis remis. Mèsi !', d.attente ? '' : 'ok');
+    if (d.attente) peindreCourses(); else ongletCourses();
+  }, 'r-rm');
+}
+
+function viderFile() {
+  if (File.enCours || !navigator.onLine || !Etat.token) return;
+  var x = File.liste.filter(function (y) { return !y.refus; })[0];
+  if (!x) { bandeau(); return; }
+  File.enCours = true;
+  api('livraison_remettre', x.p).then(function () {
+    File.liste = File.liste.filter(function (y) { return y !== x; });
+    toast(x.id + ' : remise envoyée.', 'ok');
+  }).catch(function (er) {
+    if (er.metier) x.refus = er.message; else throw er;
+  }).then(function () {
+    S.ecrire(CLE_FILE, JSON.stringify(File.liste)); File.enCours = false;
+    if (Etat.onglet === 'courses') ongletCourses();
+    viderFile();
+  }, function () { File.enCours = false; bandeau(); });
+}
+function oublierRefus(id) {
+  File.liste = File.liste.filter(function (x) { return x.id !== id; });
+  S.ecrire(CLE_FILE, JSON.stringify(File.liste)); peindreCourses();
+}
+
+function ouvrirEchec(id) {
+  ouvrir('<h3>Que s\'est-il passé ?</h3>' + Etat.config.motifs_echec.map(function (m, i) {
+    return '<label class="ligne"><input type="radio" name="ec" value="' + e(m) + '"' + (i ? '' : ' checked') + '><span class="t1">' + e(m) + '</span></label>';
+  }).join('') + '<label class="champ" style="margin-top:12px"><span>Un détail pour l\'équipe</span><input id="ec-note" maxlength="200"></label>' +
+    '<div id="r-ec"></div><button class="btn" id="b-ec" onclick="echec(\'' + e(id) + '\')">Je ramène les colis à l\'agence</button>');
+}
+function echec(id) {
+  var m = document.querySelector('input[name=ec]:checked');
+  faire($('b-ec'), api('livraison_echec', { livraison_id: id, motif: m ? m.value : '', note: val('ec-note') }),
+    function () { fermer(); toast('C\'est noté. Ramène les colis à l\'agence.'); ongletCourses(); }, 'r-ec');
+}
+
+
+// ═══════════════════════════════════════════════════════════════════
+//  L'ÉQUIPE — la file
+// ═══════════════════════════════════════════════════════════════════
+
+/* Rangées par geste à faire, pas par statut : l'écran dit quoi faire
+   ensuite, dans l'ordre où l'argent et les colis bougent. */
+var GROUPES = [
+  { titre: 'À encaisser', st: ['demandee'] },
+  { titre: 'À confier à un livreur', st: ['prete'] },
+  { titre: 'Chez le livreur', st: ['assignee', 'en_route'] },
+  { titre: 'On attend la position du client', st: ['position_attendue'] }
+];
+
+function ongletFile() {
+  if (!$('contenu').querySelector('[data-file]')) poser(chargement('Demandes…'));
+  api('livraison_lister').then(function (d) {
+    if (Etat.onglet !== 'file') return;
+    var h = '<div data-file><button class="btn" onclick="ouvrirNouvelle()">Nouvelle livraison</button>';
+    GROUPES.forEach(function (g) {
+      var l = d.ouvertes.filter(function (x) { return g.st.indexOf(x.statut) !== -1; });
+      if (l.length) h += '<div class="titre-section">' + e(g.titre) + ' (' + l.length + ')</div>' + l.map(ligneFile).join('');
+    });
+    if (!d.ouvertes.length) h += '<div class="rien">Aucune livraison en cours.</div>';
+    if (d.closes.length) {
+      h += '<details><summary class="titre-section" style="padding:8px 0">Terminées (' + d.closes.length + ')</summary>' +
+        d.closes.map(ligneFile).join('') + '</details>';
+    }
+    poser(h + '</div>');
+  }).catch(function (er) {
+    if (Etat.token) poser(msg(er.reseau ? 'Pas de réseau. La file des demandes se lit en ligne.' : er.message, er.reseau ? 'attention' : 'ko'));
+  });
+}
+function ligneFile(l) {
+  var infos = [l.nb_colis + ' colis', l.ville, l.creneau, km(l.distance_km), l.livreur_nom].filter(String).join(', ');
+  return '<button class="ligne" onclick="ouvrirDetail(\'' + e(l.livraison_id) + '\')"><span class="corps">' +
+    '<span class="t1" style="display:block">' + e(l.client_nom) + '</span><span class="t2" style="display:block">' + e(infos) + '</span>' +
+    (l.nb_essais && l.statut === 'prete' ? '<span class="t2" style="display:block;color:var(--rouge)">Passage manqué : ' + e(l.dernier_motif) + '</span>' : '') +
+    '</span><span class="etat ' + e(l.statut) + '">' + e(l.statut_libelle) + '</span></button>';
+}
+
+var Det = null;
+function ouvrirDetail(id) {
+  ouvrir(chargement(id));
+  api('livraison_detail', { livraison_id: id }).then(montrerDetail)
+    .catch(function (er) { ouvrir('<h3>' + e(id) + '</h3>' + msg(er.message, 'ko')); });
+}
+
+function montrerDetail(d) {
+  Det = d;
+  var id = e(d.livraison_id), st = d.statut, h = '';
+  h += '<h3>' + e(d.client_nom) + '<span class="sous" style="display:block;font-size:14px;font-weight:400;color:var(--doux)">' +
+    id + ', ' + e(quand(d.date)) + '</span></h3><p style="margin:0 0 14px"><span class="etat ' + e(st) + '">' + e(d.statut_libelle) + '</span></p>';
+
+  if (d.nb_essais && st === 'prete') h += msg('Passage manqué : ' + d.dernier_motif + '. Les colis doivent être revenus à l\'agence.', 'attention');
+  var partis = d.colis.filter(function (c) { return c.deja_parti; });
+  if (partis.length && st === 'demandee') h += msg(partis.length + ' colis ne sont plus disponibles à l\'agence. Ils ne seront ni facturés ni livrés.', 'attention');
+
+  // ── Le prochain geste ──
+  d.messages.forEach(function (m) {
+    h += '<a class="btn vert" style="margin-bottom:9px" target="_blank" rel="noopener" href="' + e(m.lien) + '">' + e(m.titre) + ' (WhatsApp)</a>';
+  });
+  if (st === 'demandee') {
+    h += droit('facturer')
+      ? '<button class="btn" onclick="ouvrirEncaissement()">Encaisser</button>'
+      : msg('Le paiement se prend au guichet, par un agent.');
+  }
+  if (st === 'prete' || st === 'assignee') h += choixLivreur(d);
+  if (st === 'position_attendue') h += '<button class="btn vide" onclick="ouvrirPosition()">Saisir la position moi-même</button>';
+
+  // ── Où ──
+  h += '<div class="titre-section">Où</div><div class="carte">';
+  if (d.a_position) {
+    h += '<p class="repere" style="margin-top:0">' + e(d.repere) + '</p>' + zonePhotos(d.livraison_id, d.nb_photos) +
+      '<div class="total"><span>Reçoit</span><span>' + e(d.contact_nom) + '<br><a href="tel:+' + e(d.contact_wa) + '">' + e(d.contact_tel) + '</a></span></div>' +
+      (d.distance_km !== null ? '<div class="total"><span>Distance à vol d\'oiseau</span><span>' + km(d.distance_km) + '</span></div>' : '') +
+      (d.creneau ? '<div class="total"><span>Quand</span><span>' + e(d.creneau) + '</span></div>' : '') +
+      (d.remarque ? '<div class="total"><span>Remarque</span><span>' + e(d.remarque) + '</span></div>' : '') +
+      '<a class="btn vide" style="margin-top:10px" target="_blank" rel="noopener" href="' + e(lienCarte(d)) + '">Voir sur la carte</a>';
+    if (st === 'demandee') h += '<button class="btn vide" onclick="ouvrirPosition()">Corriger la position</button>';
+  } else h += '<p style="margin:0">Le client n\'a pas encore envoyé sa position.</p>';
+  h += '</div>';
+
+  // ── Quoi ──
+  h += '<div class="titre-section">Colis</div><div class="carte">' + d.colis.map(function (c) {
+    return '<div class="total"><span>' + e(c.contenu || 'Colis') + '<br><small style="font-family:monospace">' + e(c.tracking) + '</small></span><span>' + usd(c.montant_usd) + '</span></div>';
+  }).join('') + '<div class="total"><span>Livraison</span><span>' + (d.frais_usd !== null ? usd(d.frais_usd) : d.a_position ? 'à fixer' : 'selon l\'adresse') + '</span></div>' +
+    (d.facture_id ? '<div class="total"><span>Facture</span><span>' + e(d.facture_id) + '</span></div>' : '') +
+    (d.solde_du_usd > 0 && st === 'demandee' ? '<div class="total"><span>Ancien solde du client</span><span>' + usd(d.solde_du_usd) + '</span></div>' : '') +
+    (droit('fixer_prix') && (st === 'demandee' || st === 'position_attendue')
+      ? '<button class="btn vide" style="margin-top:10px" onclick="ouvrirPrix()">Changer le prix de la livraison</button>' : '') + '</div>';
+
+  // ── Le reste ──
+  if (['prete', 'assignee', 'en_route'].indexOf(st) !== -1) h += '<button class="btn vide" onclick="ouvrirSansCode()">Remettre sans code</button>';
+  if (['position_attendue', 'demandee', 'prete', 'assignee'].indexOf(st) !== -1) h += '<button class="btn danger" onclick="ouvrirAnnulation()">Annuler la livraison</button>';
+  if (d.remise_sans_code) h += msg('Remise sans code : ' + d.remise_sans_code, 'attention');
+  if (d.motif_annulation) h += msg('Annulée : ' + d.motif_annulation);
+  h += '<div class="titre-section">Historique</div><ul class="histo">' + d.historique.map(function (x) {
+    return '<li>' + e(x.statut || x.detail) + (x.statut && x.detail ? ' : ' + e(x.detail) : '') + '<small>' + e(x.par) + ', ' + e(quand(x.date)) + '</small></li>';
+  }).join('') + '</ul>';
+  ouvrir(h);
+  if (d.a_position) chargerPhotos(d.livraison_id, d.nb_photos, true);
+}
+
+function choixLivreur(d) {
+  var l = Etat.config.livreurs || [];
+  if (!l.length) return msg('Aucun livreur. Crée un compte avec le rôle « Livreur » dans l\'app Administration.', 'attention');
+  return '<label class="champ"><span>' + (d.livreur_id ? 'Confiée à' : 'Confier à') + '</span><select id="dl-liv">' +
+    l.map(function (u) { return '<option value="' + e(u.user_id) + '"' + (u.user_id === d.livreur_id ? ' selected' : '') + '>' +
+      e(u.nom) + (u.role === 'livreur' ? '' : ' (' + e(u.role_libelle) + ')') + '</option>'; }).join('') + '</select></label>' +
+    '<div id="r-dl"></div><button class="btn' + (d.livreur_id ? ' vide' : '') + '" id="b-dl" onclick="assigner()">' +
+    (d.livreur_id ? 'Changer de livreur' : 'Confier la course') + '</button>';
+}
+function assigner() {
+  faire($('b-dl'), api('livraison_assigner', { livraison_id: Det.livraison_id, livreur_id: val('dl-liv') }), function (d) {
+    toast('Course confiée. Envoie son code au client.', 'ok'); montrerDetail(d); ongletFile();
+  }, 'r-dl');
+}
+
+// ── Encaisser ──────────────────────────────────────────────────────
+
+var Mont = null;
+function ouvrirEncaissement() {
+  ouvrir('<h3>Encaisser</h3>' + chargement('Calcul du montant…'));
+  api('livraison_montant', { livraison_id: Det.livraison_id }).then(function (m) {
+    Mont = m;
+    ouvrir('<h3>Encaisser ' + e(Det.client_nom) + '</h3><div class="carte">' +
+      '<div class="total"><span>Transport, ' + m.nb_colis + ' colis</span><span>' + usd(m.transport_usd) + '</span></div>' +
+      '<div class="total"><span>Livraison</span><span>' + usd(m.frais_usd) + '</span></div>' +
+      (m.parrainage_usd ? '<div class="total"><span>' + e(m.parrainage_libelle) + '</span><span>-' + usd(m.parrainage_usd) + '</span></div>' : '') +
+      '<div class="total gros"><span>À payer</span><span id="en-total"></span></div></div>' +
+      '<div class="duo"><label class="champ"><span>Le client paie en</span><select id="en-dev" onchange="majEncaissement()"><option value="Gourdes">Gourdes</option><option value="USD">Dollars</option></select></label>' +
+      '<label class="champ"><span>Méthode</span><select id="en-met"><option value="moncash">MonCash</option><option value="natcash">NatCash</option><option value="cash">Espèces</option><option value="virement">Virement</option></select></label></div>' +
+      '<label class="champ"><span>Référence du paiement (facultatif)</span><input id="en-ref" maxlength="60" autocomplete="off"></label>' +
+      '<div id="r-en"></div><button class="btn vert" id="b-en" onclick="encaisser()"></button>' +
+      '<p style="font-size:14px;color:var(--doux);margin:12px 0 0">Vérifie que l\'argent est bien arrivé avant d\'appuyer. La facture se crée tout de suite.</p>');
+    majEncaissement();
+  }).catch(function (er) { ouvrir('<h3>Encaisser</h3>' + msg(er.message, 'ko') + '<button class="btn vide" onclick="ouvrirDetail(Det.livraison_id)">Revenir</button>'); });
+}
+function majEncaissement() {
+  var t = val('en-dev') === 'USD' ? usd(Mont.total_usd) : htg(Mont.total_htg);
+  $('en-total').textContent = t; $('b-en').textContent = 'J\'ai reçu ' + t;
+}
+function encaisser() {
+  faire($('b-en'), api('livraison_encaisser', { livraison_id: Det.livraison_id, montant_attendu_usd: Mont.total_usd,
+    devise: val('en-dev'), methode: val('en-met'), reference: val('en-ref') }), function (d) {
+    toast('Facture ' + d.facture.facture_id + ' créée.', 'ok');
+    if (d.avertissement) toast(d.avertissement, 'ko');
+    ouvrirDetail(Det.livraison_id); ongletFile();
+  }, 'r-en');
+}
+
+// ── Les petits formulaires ─────────────────────────────────────────
+
+function ouvrirPosition() {
+  ouvrir('<h3>Position de ' + e(Det.client_nom) + '</h3>' +
+    msg('Le client t\'a envoyé sa position sur WhatsApp ? Ouvre-la dans Google Maps, garde le doigt sur le point et copie les coordonnées.') +
+    '<label class="champ"><span>Coordonnées ou lien Google Maps</span><input id="po-pt" autocomplete="off" placeholder="19.7578, -72.2043"></label>' +
+    '<label class="champ"><span>Repère pour le livreur</span><textarea id="po-re" rows="3" maxlength="400">' + e(Det.repere || '') + '</textarea></label>' +
+    '<label class="champ"><span>Téléphone de la personne qui reçoit</span><input id="po-te" inputmode="tel" value="' + e(Det.contact_tel || '') + '"></label>' +
+    '<div id="r-po"></div><button class="btn" id="b-po" onclick="envoyerPosition()">Enregistrer</button>');
+}
+function envoyerPosition() {
+  faire($('b-po'), api('livraison_position', { livraison_id: Det.livraison_id, point: val('po-pt'), repere: val('po-re'), contact_tel: val('po-te') }),
+    function (d) { montrerDetail(d); ongletFile(); }, 'r-po');
+}
+function ouvrirPrix() {
+  ouvrir('<h3>Prix de la livraison</h3><label class="champ"><span>En dollars</span><input id="px" type="number" inputmode="decimal" step="0.5" min="0" value="' +
+    e(Det.frais_usd === null ? '' : Det.frais_usd) + '"></label><div id="r-px"></div><button class="btn" id="b-px" onclick="envoyerPrix()">Enregistrer</button>');
+}
+function envoyerPrix() {
+  faire($('b-px'), api('livraison_frais', { livraison_id: Det.livraison_id, frais_usd: val('px') }), montrerDetail, 'r-px');
+}
+function ouvrirSansCode() {
+  ouvrir('<h3>Remettre sans code</h3>' + msg('Pour un client qui a repris ses colis à l\'agence, ou qui a perdu son code. Ton nom et la raison restent dans l\'historique.', 'attention') +
+    '<label class="champ"><span>Pourquoi ?</span><input id="sc" maxlength="300"></label><div id="r-sc"></div>' +
+    '<button class="btn" id="b-sc" onclick="sansCode()">Confirmer la remise</button>');
+}
+function sansCode() {
+  faire($('b-sc'), api('livraison_remettre', { livraison_id: Det.livraison_id, sans_code: val('sc') }),
+    function () { toast('Remise enregistrée.', 'ok'); ouvrirDetail(Det.livraison_id); ongletFile(); }, 'r-sc');
+}
+function ouvrirAnnulation() {
+  ouvrir('<h3>Annuler la livraison</h3><label class="champ"><span>Pourquoi ?</span><input id="an" maxlength="300"></label><div id="r-an"></div>' +
+    '<button class="btn danger" id="b-an" onclick="annuler()">Annuler la livraison</button>');
+}
+function annuler() {
+  faire($('b-an'), api('livraison_annuler', { livraison_id: Det.livraison_id, motif: val('an') }),
+    function () { fermer(); toast('Livraison annulée.'); ongletFile(); }, 'r-an');
+}
+
+// ── Nouvelle livraison, pour un client sans compte ─────────────────
+
+var minuteur = null, Nouv = null;
+function ouvrirNouvelle() {
+  Nouv = null;
+  ouvrir('<h3>Nouvelle livraison</h3><label class="champ"><span>Le client</span>' +
+    '<input id="nl-q" placeholder="Nom, code ou téléphone" autocomplete="off" oninput="chercherClient()"></label><div id="nl-z"></div>');
+  $('nl-q').focus();
+}
+function chercherClient() {
+  clearTimeout(minuteur);
+  var q = val('nl-q'); if (q.length < 2) { $('nl-z').innerHTML = ''; return; }
+  minuteur = setTimeout(function () {
+    api('client_chercher', { q: q }).then(function (l) {
+      if (!$('nl-z')) return;
+      $('nl-z').innerHTML = l.length ? l.slice(0, 8).map(function (c) {
+        return '<button class="ligne" onclick="choisirClient(\'' + e(c.client_id) + '\')"><span class="corps"><span class="t1" style="display:block">' +
+          e(c.nom_complet) + '</span><span class="t2">' + e(c.code_client) + '</span></span></button>';
+      }).join('') : msg('Aucun client à ce nom.');
+    }).catch(function (er) { if ($('nl-z')) $('nl-z').innerHTML = msg(er.message, 'ko'); });
+  }, 330);
+}
+function choisirClient(id) {
+  $('nl-z').innerHTML = chargement('Colis disponibles…');
+  api('livraison_preparer', { client_id: id }).then(function (d) {
+    var ok = {}; (Etat.config.agences || []).forEach(function (a) { ok[a.agence_id] = true; });
+    var l = d.colis.filter(function (c) { return ok[c.agence_destination]; });
+    Nouv = d.client;
+    $('nl-z').innerHTML = '<p style="font-weight:700;margin:0 0 9px">' + e(d.client.nom_complet) + '</p>' + (l.length
+      ? l.map(function (c) {
+          return '<label class="ligne"><input type="checkbox" name="nl-c" checked value="' + e(c.tracking) + '"><span class="corps"><span class="t1" style="display:block">' +
+            e(c.contenu || 'Colis') + '</span><span class="t2" style="font-family:monospace;overflow-wrap:anywhere">' + e(c.tracking) + '</span></span><b>' + usd(c.montant_usd) + '</b></label>';
+        }).join('') + '<div id="r-nl"></div><button class="btn" id="b-nl" onclick="creer()">Créer, puis demander la position</button>'
+      : msg(d.colis.length ? 'Ses colis sont dans une agence qui ne livre pas à domicile.' : 'Ce client n\'a aucun colis disponible.', 'attention'));
+  }).catch(function (er) { $('nl-z').innerHTML = msg(er.message, 'ko'); });
+}
+function creer() {
+  var t = [].slice.call(document.querySelectorAll('input[name=nl-c]:checked')).map(function (x) { return x.value; });
+  faire($('b-nl'), api('livraison_creer', { client_id: Nouv.client_id, trackings: t }), function (d) { montrerDetail(d); ongletFile(); }, 'r-nl');
+}
+
+
+// ═══════════════════════════════════════════════════════════════════
+//  RÉGLAGES — la direction
+// ═══════════════════════════════════════════════════════════════════
+
+var Reg = null;
+function ongletReglages() {
+  poser(chargement('Réglages…'));
+  Promise.all([api('livraison_parametres'), chargerConfig()]).then(function (r) {
+    if (Etat.onglet !== 'reglages') return;
+    Reg = {}; r[0].parametres.forEach(function (x) { Reg[x.cle] = x; });
+    var actif = String(Reg.LIVRAISON_ACTIF.valeur).toUpperCase() === 'OUI';
+    var paliers = String(Reg.LIVRAISON_PALIERS_KM.valeur || '').split('|').map(function (x) { return x.split('='); });
+    var sansPos = Etat.config.agences.filter(function (a) { return !a.position; });
+
+    var h = '<div class="titre-section">Le bouton sur le site</div><div class="carte"><p style="margin:0 0 12px">' +
+      (actif ? 'Ouvert : les clients peuvent demander une livraison depuis leur espace.'
+             : 'Fermé : seule l\'équipe crée des livraisons, avec un lien WhatsApp.') + '</p>' +
+      '<button class="btn ' + (actif ? 'vide' : '') + '" onclick="regler(\'LIVRAISON_ACTIF\',\'' + (actif ? 'NON' : 'OUI') + '\',this)">' +
+      (actif ? 'Fermer sur le site' : 'Ouvrir sur le site') + '</button></div>';
+
+    h += '<div class="titre-section">D\'où partent les livreurs</div>' + Etat.config.agences.map(function (a) {
+      return '<div class="carte"><b>' + e(a.nom) + '</b><p style="margin:5px 0 12px">' + (a.position
+        ? 'Position enregistrée. <a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=' + a.position.latitude + ',' + a.position.longitude + '">Vérifier sur la carte</a>'
+        : 'Position inconnue : la distance ne peut pas se calculer.') + '</p>' +
+        '<button class="btn vide" onclick="positionAgence(\'' + e(a.agence_id) + '\',this)">Je suis à cette agence : enregistrer</button></div>';
+    }).join('');
+
+    h += '<div class="titre-section">Le prix</div><div class="carte">' +
+      (sansPos.length ? msg('Enregistre d\'abord la position de l\'agence : sans elle, le prix unique s\'applique partout.', 'attention') : '') +
+      '<p style="margin:0 0 12px">Prix unique du catalogue : <b>' + (r[0].prix_catalogue_usd === null ? 'aucun' : usd(r[0].prix_catalogue_usd)) +
+      '</b>. Il sert tant qu\'aucun palier n\'est rempli. Il se change dans Logistique, Tarifs et frais.</p>' +
+      [0, 1, 2, 3].map(function (i) {
+        var p = paliers[i] || ['', ''];
+        return '<div class="duo"><label class="champ"><span>Jusqu\'à (km)</span><input type="number" inputmode="decimal" step="0.5" min="0" id="pk' + i + '" value="' + e(p[0] || '') + '"></label>' +
+          '<label class="champ"><span>Prix ($)</span><input type="number" inputmode="decimal" step="0.5" min="0" id="pu' + i + '" value="' + e(p[1] || '') + '"></label></div>';
+      }).join('') + '<button class="btn" onclick="reglerPaliers(this)">Enregistrer les paliers</button>' +
+      '<p style="font-size:14px;color:var(--doux);margin:12px 0 0">Distance à vol d\'oiseau : la route est toujours un peu plus longue. Les demandes déjà faites gardent leur prix.</p></div>';
+
+    h += '<div class="titre-section">Le reste</div><div class="carte">' +
+      champReglage('LIVRAISON_DISTANCE_MAX_KM', 'Distance maximum, en km (0 = pas de limite)', 'decimal') +
+      champReglage('LIVRAISON_CRENEAUX', 'Moments proposés au client, séparés par |') +
+      champReglage('LIVRAISON_AGENCES', 'Agences qui livrent (AG01,AG02…)') + '</div>';
+    poser(h);
+  }).catch(function (er) { if (Etat.token) poser(msg(er.message, 'ko')); });
+}
+function champReglage(cle, nom, mode) {
+  return '<label class="champ"><span>' + e(nom) + '</span><input id="rg-' + cle + '"' + (mode ? ' inputmode="' + mode + '"' : '') + ' value="' + e(Reg[cle].valeur) + '"></label>' +
+    '<button class="btn vide" style="margin-bottom:16px" onclick="regler(\'' + cle + '\',val(\'rg-' + cle + '\'),this)">Enregistrer</button>';
+}
+function regler(cle, valeur, b) {
+  faire(b, api('livraison_parametres', { cle: cle, valeur: valeur }), function () { toast('Enregistré.', 'ok'); ongletReglages(); });
+}
+function reglerPaliers(b) {
+  var l = [];
+  for (var i = 0; i < 4; i++) {
+    var k = val('pk' + i), u = val('pu' + i);
+    if (!k && !u) continue;
+    if (!k || u === '') { toast('Remplis la distance et le prix de chaque palier.', 'ko'); return; }
+    l.push(k + '=' + u);
+  }
+  regler('LIVRAISON_PALIERS_KM', l.join('|'), b);
+}
+function positionAgence(id, b) {
+  if (!navigator.geolocation) { toast('Ce téléphone ne donne pas sa position.', 'ko'); return; }
+  faire(b, new Promise(function (ok, ko) {
+    navigator.geolocation.getCurrentPosition(function (p) {
+      if (p.coords.accuracy > 60) ko(new Error('Position à ' + Math.round(p.coords.accuracy) + ' m près : trop imprécis. Sors devant l\'agence et réessaie.'));
+      else ok(p.coords);
+    }, function () { ko(new Error('Position refusée ou introuvable. Autorise-la dans le navigateur.')); },
+    { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
+  }).then(function (c) {
+    return api('livraison_parametres', { agence_id: id, latitude: c.latitude, longitude: c.longitude });
+  }), function () { toast('Position de l\'agence enregistrée.', 'ok'); ongletReglages(); });
+}
+
+
+// ═══════════════════════════════════════════════════════════════════
+//  DÉMARRAGE
+// ═══════════════════════════════════════════════════════════════════
+
+/** L'alerte Telegram mène à …/livraison/#LIV-0007. */
+function ouvrirDepuisLien() {
+  var m = /^#(LIV-\d+)$/i.exec(decodeURIComponent(location.hash || ''));
+  if (!m || !Etat.token || !droit('gerer_livraisons')) return;
+  history.replaceState(null, '', location.pathname);
+  ouvrirDetail(m[1].toUpperCase());
+}
+window.addEventListener('online', function () { bandeau(); viderFile(); if (Etat.token && Etat.config && Etat.onglet !== 'reglages') rendre(); });
+window.addEventListener('offline', bandeau);
+document.addEventListener('visibilitychange', function () {
+  if (document.visibilityState !== 'visible' || !Etat.token || !Etat.config) return;
+  viderFile();
+  if (Etat.onglet === 'courses' && !$('modale').innerHTML) ongletCourses();
+});
+
+dessiner();
+ouvrirDepuisLien();
+viderFile();
+/* Les droits se relisent à chaque ouverture : un rôle changé hier ne
+   doit pas rester celui d'avant dans le téléphone. */
+if (Etat.token && Etat.config && navigator.onLine) {
+  var avant = JSON.stringify(Etat.config.session.droits);
+  chargerConfig().then(function (c) { if (JSON.stringify(c.session.droits) !== avant) dessiner(); }).catch(function () {});
+}
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(function () {});
+</script>
+</body>
+</html>
