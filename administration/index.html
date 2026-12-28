@@ -105,8 +105,10 @@ textarea{min-height:60px;resize:vertical}
 .btn.vert{background:#0E4429;color:#fff}
 .btn.rouge{background:var(--rouge);color:#fff}
 .btn.sombre{background:var(--marine);color:#fff}
-.btn.vide{background:#fff;color:var(--marine);border:1.5px solid var(--bord);font-weight:700}
-.btn.petit{padding:10px;font-size:14px;border-radius:9px}
+/* « .vide » nomme aussi l'écran sans contenu, plus bas, avec 42 px de
+   marge : sans cette ligne, chaque bouton blanc en hérite. */
+.btn.vide{background:#fff;color:var(--marine);border:1.5px solid var(--bord);font-weight:700;padding:12px 14px}
+.btn.petit,.btn.vide.petit{padding:10px;font-size:14px;border-radius:9px}
 .btn + .btn{margin-top:9px}
 .rangee-btn{display:flex;gap:9px}
 .rangee-btn .btn + .btn{margin-top:0}
@@ -235,6 +237,14 @@ textarea{min-height:60px;resize:vertical}
   border-radius:11px;background:#fff;margin-bottom:8px;
 }
 .coche.on{border-color:var(--or-fonce);background:#F2FAF5}
+.aide{font-size:13px;line-height:1.5;color:var(--doux);margin:0 2px 10px}
+.sous-cw{font-size:12.5px;color:var(--doux);font-weight:400}
+.lien-cw{display:flex;gap:9px;align-items:flex-start;margin:9px 0;padding:9px 11px;
+  background:#F4F6F8;border-radius:10px;font-size:14px;line-height:1.45}
+.cmp{display:flex;gap:10px;padding:7px 0;border-bottom:1px solid var(--bord);font-size:14px}
+.cmp > span{flex:1;min-width:0;overflow-wrap:anywhere}
+.cmp > span:first-child{flex:0 0 74px;color:var(--doux);font-size:13px}
+.cmp.tete{font-size:12px;font-weight:700;color:var(--doux)}
 .coche input{width:23px;height:23px;flex:none;accent-color:var(--or-fonce)}
 .coche .corps{flex:1;min-width:0}
 
@@ -1039,7 +1049,7 @@ function ongletClients() {
       ? '<button class="btn vide" onclick="ouvrirExportContacts()">' +
         '📇 Mettre les contacts dans mon téléphone</button>'
       : '') +
-    '<div id="cli-doublons"></div>' +
+    '<div id="cli-doublons"></div><div id="cli-comptes"></div>' +
     '<div class="filtres">' +
       '<input type="search" id="cli-q" placeholder="Nom, téléphone ou tracking…" ' +
         'value="' + e(Cli.q) + '" autocomplete="off" ' +
@@ -1051,6 +1061,7 @@ function ongletClients() {
   );
   if (Cli.q) rendreResultats(); else listerClients();
   chercherDoublons();
+  annoncerComptesWeb();
 }
 
 
@@ -1628,6 +1639,11 @@ function rendreDossier(d) {
     if (!cw) {
       h += '<div class="aide">Aucun compte. Ce client ne suit pas ses colis ' +
            'en ligne.</div>';
+      if (estFondateur() && c.statut === 'actif') {
+        h += '<button class="btn vide" style="margin-bottom:10px" ' +
+          'onclick="choisirComptePour(\'' + e(c.client_id) + '\')">' +
+          '🔗 Il a un compte ? Le relier</button>';
+      }
     } else {
       h += '<div class="carte serree" style="margin-bottom:10px">' +
         '<div style="font-weight:700">' + e(cw.identifiant) +
@@ -1640,6 +1656,10 @@ function rendreDossier(d) {
             : ' · jamais connecté') + '</div>' +
         '</div>';
 
+      if (d.peut_modifier) {
+        h += '<button class="btn vide" onclick="gererCompteWeb(\'' + e(cw.compte_id) +
+          '\')">🔗 Relier ou détacher</button>';
+      }
       if (d.peut_bloquer_compte) {
         h += cw.statut === 'bloque'
           ? '<button class="btn vide" onclick="ouvrirStatutCompteWeb(' +
@@ -3138,18 +3158,15 @@ var Ratt = { liste: [] };
  * et laisse juger quelqu'un qui connaît ses clients.
  */
 function ongletRattachements() {
-  poser(chargement('Demandes…'));
+  poser(chargement('Comptes du site…'));
 
-  api('admin_rattachements').then(function (d) {
-    var liste = (d && d.demandes) || [];
+  Promise.all([api('admin_rattachements'), chargerComptesWeb()]).then(function (rep) {
+    var liste = (rep[0] && rep[0].demandes) || [];
     Ratt.liste = liste;
+    if (Etat.onglet !== 'rattach') return;
 
-    if (!liste.length) {
-      poser(vide('🔗', 'Aucune demande en attente.'));
-      return;
-    }
-
-    var h = '<div class="titre-section">En attente (' + liste.length + ')</div>';
+    var h = liste.length
+      ? '<div class="titre-section">Demandes en attente (' + liste.length + ')</div>' : '';
 
     liste.forEach(function (r) {
       var c = r.concordance || {};
@@ -3185,8 +3202,432 @@ function ongletRattachements() {
         '</button>';
     });
 
-    poser(h);
-  }).catch(function (err) { poser(bloc(err.message, 'ko', '⚠️')); });
+    poser(h + htmlComptesWeb());
+  }).catch(function (err) {
+    if (Etat.onglet === 'rattach') poser(bloc(err.message, 'ko', '⚠️'));
+  });
+}
+
+
+// ═══════════════════════════════════════════════════════════════════
+//  COMPTES DU SITE — relier sans attendre une demande
+// ═══════════════════════════════════════════════════════════════════
+
+/**
+ * Un client a sa fiche depuis des mois, faite au comptoir. Il s'inscrit
+ * sur le site sans dire qu'il est déjà client : il se retrouve avec deux
+ * dossiers et un espace vide. Ici, on les réunit sans rien attendre de
+ * lui.
+ *
+ * L'écran propose les ressemblances ; il ne relie rien tout seul.
+ */
+var Cw = { data: null, q: '', choix: null };
+
+function chargerComptesWeb() {
+  return api('admin_comptes_web').then(function (d) { Cw.data = d; return d; })
+    .catch(function (err) {
+      /* Le code du serveur se colle à la main : on dit lequel manque
+         plutôt que « action inconnue ». */
+      if (/Action inconnue/i.test(err.message)) {
+        Cw.data = null;
+        Cw.absent = true;
+        return null;
+      }
+      throw err;
+    });
+}
+
+function compteWebParId(id) {
+  return ((Cw.data && Cw.data.comptes) || []).filter(function (c) {
+    return c.compte_id === id;
+  })[0] || null;
+}
+
+function pluriel(n, mot) { return n + ' ' + mot + (n > 1 ? 's' : ''); }
+
+function porte(f) {
+  if (!f) return 'aucune fiche';
+  var t = [];
+  if (f.nb_colis)      t.push(f.nb_colis + ' colis');
+  if (f.nb_factures)   t.push(pluriel(f.nb_factures, 'facture'));
+  if (f.nb_commandes)  t.push(pluriel(f.nb_commandes, 'commande'));
+  if (f.nb_livraisons) t.push(pluriel(f.nb_livraisons, 'livraison'));
+  if (f.nb_prealertes) t.push(pluriel(f.nb_prealertes, 'pré-alerte'));
+  return t.length ? t.join(' · ') : 'fiche vide';
+}
+
+function htmlComptesWeb() {
+  if (!Cw.data) {
+    return bloc('Pour relier un compte toi-même, le serveur doit être mis à ' +
+      'jour : colle Comptes_Web.gs et Admin.gs, puis redéploie ' +
+      'en « Nouvelle version ».', 'attention', '⚠️');
+  }
+  var tous = Cw.data.comptes, h = '';
+
+  var ressemblent = tous.filter(function (c) { return c.ressemble.length && !c.en_demande; });
+  if (ressemblent.length) {
+    h += '<div class="titre-section">À vérifier (' + ressemblent.length + ')</div>' +
+      '<div class="aide">Ces comptes ressemblent à une fiche déjà là : ' +
+      'peut-être la même personne, avec deux dossiers.</div>';
+    ressemblent.forEach(function (c) {
+      var f = c.ressemble[0];
+      h += '<div class="carte" style="margin-bottom:10px">' +
+        '<div style="font-weight:800;font-size:15.5px">' + e(c.nom || c.identifiant) + '</div>' +
+        '<div class="sous-cw">Compte du ' + e(dateCourte(c.date_creation)) + ' · ' +
+          e(porte(c.fiche)) + '</div>' +
+        '<div class="lien-cw"><span>🔗</span><span><b>' + e(f.nom) + '</b> ' +
+          e(f.code_client) + '<br><span class="sous-cw">' + e(porte(f)) + '</span></span></div>' +
+        '<div>' + f.raisons.map(function (r) {
+            return '<span class="etiq">' + e(r) + '</span>'; }).join('') + '</div>' +
+        '<div class="rangee-btn" style="margin-top:11px">' +
+          '<button class="btn vert petit" onclick="comparerCompteWeb(\'' + e(c.compte_id) +
+            '\',\'' + e(f.client_id) + '\')">Comparer</button>' +
+          '<button class="btn vide petit" onclick="ecarterCompteWeb(\'' + e(c.compte_id) +
+            '\',\'' + e(f.client_id) + '\')">Pas la même personne</button>' +
+        '</div></div>';
+    });
+  }
+
+  var disent = tous.filter(function (c) {
+    return c.se_dit_ancien && c.vide && c.statut === 'actif' &&
+           !c.en_demande && !c.ressemble.length;
+  });
+  if (disent.length) {
+    h += '<div class="titre-section">Se disent déjà clients (' + disent.length + ')</div>' +
+      '<div class="aide">Ils l\'ont coché en s\'inscrivant, et leur espace est ' +
+      'vide. Si tu connais leur fiche, ouvre le compte et relie-le.</div>' +
+      disent.map(ligneCompteWeb).join('');
+  }
+
+  h += '<div class="titre-section">Tous les comptes du site (' + tous.length + ')</div>' +
+    '<div class="filtres"><input type="search" id="cw-q" value="' + e(Cw.q) + '" ' +
+      'placeholder="Nom, courriel, téléphone ou code…" autocomplete="off" ' +
+      'oninput="Cw.q=this.value;document.getElementById(\'cw-liste\').innerHTML=listeComptesWeb()">' +
+    '</div><div id="cw-liste">' + listeComptesWeb() + '</div>';
+  return h;
+}
+
+function sansAccent(t) {
+  return String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+}
+
+function listeComptesWeb() {
+  var q = sansAccent(Cw.q).trim();
+  var l = Cw.data.comptes.filter(function (c) {
+    return !q || sansAccent([c.nom, c.identifiant, c.telephone, c.compte_id,
+      c.fiche ? c.fiche.code_client + ' ' + c.fiche.nom : ''].join(' ')).indexOf(q) !== -1;
+  });
+  if (!l.length) return vide('🔍', 'Aucun compte à ce nom.');
+  return l.slice(0, 25).map(ligneCompteWeb).join('') +
+    (l.length > 25 ? '<div class="aide">Encore ' + (l.length - 25) +
+      '. Tape un nom pour trouver plus vite.</div>' : '');
+}
+
+function ligneCompteWeb(c) {
+  var etat = c.statut === 'en_attente' ? 'pas activé' : c.statut === 'bloque' ? 'bloqué' : '';
+  return '<button class="mvt" onclick="ouvrirCompteWeb(\'' + e(c.compte_id) + '\')">' +
+    '<span class="pic" style="background:#EDE9F7">🌐</span><span class="corps">' +
+      '<span class="t">' + e(c.nom || c.identifiant) +
+        (etat ? '<span class="etiq">' + etat + '</span>' : '') + '</span>' +
+      '<span class="s">' + (c.fiche ? e(c.fiche.code_client) + ' · ' : '') +
+        e(porte(c.fiche)) + '</span></span>' +
+    '<span class="m" style="font-size:19px;color:var(--doux)">›</span></button>';
+}
+
+/** Le bandeau de l'onglet Clients : il n'apparaît que s'il y a à faire. */
+function annoncerComptesWeb() {
+  var d = (Etat.user && Etat.user.droits) || {};
+  if (!d.modifier_client) return;
+  chargerComptesWeb().then(function (r) {
+    var z = document.getElementById('cli-comptes');
+    if (!z || !r || !r.a_verifier) return;
+    z.innerHTML = '<div class="msg attention" style="margin-bottom:12px">' +
+      '<span class="ic">🔗</span><span>' + pluriel(r.a_verifier, 'compte') + ' du site ' +
+      (r.a_verifier > 1 ? 'ressemblent' : 'ressemble') + ' à une fiche déjà là. ' +
+      '<a href="#" onclick="allerA(\'rattach\');return false"><b>Regarder</b></a></span></div>';
+  }).catch(function () { /* un bandeau absent ne casse pas l'écran */ });
+}
+
+
+/** Le compte, sa fiche, et ce qu'on peut faire. */
+function ouvrirCompteWeb(id) {
+  var c = compteWebParId(id);
+  if (!c) return;
+  var f = c.fiche;
+  var h = '<div class="total"><span class="l">Courriel</span><b>' + e(c.identifiant) + '</b></div>' +
+    '<div class="total"><span class="l">Téléphone</span><b>' + e(c.telephone || '—') + '</b></div>' +
+    '<div class="total"><span class="l">Inscrit le</span><b>' + e(dateCourte(c.date_creation)) + '</b></div>' +
+    '<div class="total"><span class="l">Fiche</span><b>' +
+      (f ? e(f.code_client) + ' · ' + e(f.nom) : 'aucune') + '</b></div>' +
+    '<div class="total" style="margin-bottom:12px"><span class="l">Contient</span><b>' +
+      e(porte(f)) + '</b></div>';
+
+  if (c.statut === 'en_attente') {
+    h += bloc('Cette personne n\'a pas entré le code reçu par courriel. Son ' +
+      'compte ne peut être relié qu\'après. Dis-lui de regarder dans Promotions ' +
+      'ou Spam, ou de demander un nouveau code sur le site.', 'info', '✉️');
+  } else if (!Cw.data.peut_relier) {
+    h += bloc('Seul le fondateur peut relier un compte sans demande du client.', 'info', '🔒');
+  } else {
+    if (c.se_dit_ancien && c.vide) {
+      h += bloc('Cette personne a coché « déjà client » en s\'inscrivant.', 'info', 'ℹ️');
+    }
+    h += '<button class="btn" onclick="choisirFichePour(\'' + e(id) + '\')">' +
+      '🔗 Relier à une fiche existante</button>';
+    if (c.detachable) {
+      h += '<button class="btn rouge vide" onclick="ouvrirDetacher(\'' + e(id) + '\')">' +
+        'Détacher de cette fiche</button>';
+    }
+  }
+  if (f) {
+    h += '<button class="btn vide" onclick="fermerModale();setTimeout(function(){allerAuDossier(\'' +
+      e(f.client_id) + '\')},60)">Voir le dossier</button>';
+  }
+  modale(c.nom || c.identifiant, h);
+}
+
+
+// ── Choisir la fiche (depuis un compte) ou le compte (depuis une fiche) ──
+
+function choisirFichePour(id) {
+  var c = compteWebParId(id);
+  var h = '<div class="aide">Quelle fiche est la sienne ? Le nom du comptoir peut ' +
+      'être différent de celui du site.</div>' +
+    '<div class="filtres"><input type="search" id="cf-q" autocomplete="off" ' +
+      'placeholder="Nom, téléphone, code ou tracking…" ' +
+      'onkeydown="if(event.key===\'Enter\')chercherFichePour(\'' + e(id) + '\')">' +
+      '<button class="btn petit" style="width:auto;padding:11px 16px" ' +
+      'onclick="chercherFichePour(\'' + e(id) + '\')">Chercher</button></div>' +
+    '<div id="cf-liste">' + c.ressemble.map(function (f) {
+      return ligneFiche(id, f, f.raisons.join(' · ')); }).join('') + '</div>';
+  modale('Relier ' + (c.nom || c.identifiant), h);
+}
+
+function ligneFiche(id, f, sous) {
+  return '<button class="mvt" onclick="comparerCompteWeb(\'' + e(id) + '\',\'' +
+    e(f.client_id) + '\')"><span class="pic" style="background:#EDE9F7">🧑</span>' +
+    '<span class="corps"><span class="t">' + e(f.nom || f.nom_complet) + '</span>' +
+    '<span class="s">' + e(f.code_client) + (f.telephone ? ' · ' + e(f.telephone) : '') +
+      (sous ? ' · ' + e(sous) : '') + '</span></span>' +
+    '<span class="m" style="font-size:19px;color:var(--doux)">›</span></button>';
+}
+
+function chercherFichePour(id) {
+  var q = document.getElementById('cf-q').value.trim();
+  var z = document.getElementById('cf-liste');
+  if (q.length < 2) { toast('Au moins deux caractères.', 'ko'); return; }
+  z.innerHTML = chargement('Recherche…');
+  var c = compteWebParId(id), sienne = c.fiche ? c.fiche.client_id : '';
+  api('client_rechercher', { q: q }).then(function (d) {
+    /* Les fiches fermées et la sienne n'ont rien à faire ici. */
+    var l = d.clients.filter(function (f) {
+      return f.statut === 'actif' && f.client_id !== sienne && f.client_id !== 'CL0000';
+    });
+    z.innerHTML = l.length
+      ? l.map(function (f) { return ligneFiche(id, f,
+          f.trouve_par !== 'fiche' ? 'trouvé par ' + f.trouve_par : ''); }).join('')
+      : vide('🔍', 'Aucune autre fiche. Essaie le téléphone ou un morceau du tracking.');
+  }).catch(function (err) { z.innerHTML = bloc(err.message, 'ko', '⚠️'); });
+}
+
+/** Depuis un dossier : on recharge, l'écran a pu rester ouvert. */
+function gererCompteWeb(id) {
+  modale('Compte du site', chargement());
+  chargerComptesWeb().then(function (d) {
+    if (!d) { majModale('Compte du site', htmlComptesWeb()); return; }
+    ouvrirCompteWeb(id);
+  }).catch(function (err) { majModale('Compte du site', bloc(err.message, 'ko', '⚠️')); });
+}
+
+/** Depuis une fiche du comptoir : quel compte du site est le sien ? */
+function choisirComptePour(clientId) {
+  modale('Quel est son compte ?', chargement());
+  chargerComptesWeb().then(function (d) {
+    if (!d) { majModale('Quel est son compte ?', htmlComptesWeb()); return; }
+    Cw.pour = clientId;
+    majModale('Quel est son compte ?',
+      '<div class="aide">Les comptes du site, du plus récent au plus ancien.</div>' +
+      '<div class="filtres"><input type="search" id="cc-q" autocomplete="off" ' +
+        'placeholder="Nom, courriel ou téléphone…" ' +
+        'oninput="document.getElementById(\'cc-liste\').innerHTML=comptesPour(this.value)">' +
+      '</div><div id="cc-liste">' + comptesPour('') + '</div>');
+  }).catch(function (err) { majModale('Quel est son compte ?', bloc(err.message, 'ko', '⚠️')); });
+}
+
+function comptesPour(q) {
+  q = sansAccent(q).trim();
+  var pour = Cw.pour;
+  var l = Cw.data.comptes.filter(function (c) {
+    if (c.statut !== 'actif' || (c.fiche && c.fiche.client_id === pour)) return false;
+    return !q || sansAccent([c.nom, c.identifiant, c.telephone].join(' ')).indexOf(q) !== -1;
+  });
+  /* Ceux qui ressemblent à cette fiche d'abord. */
+  var rang = function (c) {
+    return c.ressemble.some(function (f) { return f.client_id === pour; }) ? 0 : 1; };
+  l.sort(function (a, b) { return rang(a) - rang(b); });
+  if (!l.length) return vide('🔍', 'Aucun compte actif à ce nom.');
+  return l.slice(0, 20).map(function (c) {
+    return '<button class="mvt" onclick="comparerCompteWeb(\'' + e(c.compte_id) + '\',\'' +
+      e(pour) + '\')"><span class="pic" style="background:#EDE9F7">🌐</span>' +
+      '<span class="corps"><span class="t">' + e(c.nom || c.identifiant) +
+        (rang(c) ? '' : '<span class="etiq">ressemble</span>') + '</span>' +
+      '<span class="s">' + e(c.identifiant) + ' · ' + e(porte(c.fiche)) + '</span></span>' +
+      '<span class="m" style="font-size:19px;color:var(--doux)">›</span></button>';
+  }).join('');
+}
+
+
+// ── Comparer, décider ──
+
+function comparerCompteWeb(compteId, clientId) {
+  modale('Même personne ?', chargement('Comparaison…'));
+  api('admin_compte_comparer', { compte_id: compteId, client_id: clientId })
+    .then(function (d) {
+      Cw.choix = { d: d, garder: 'dossier', nom: 'dossier' };
+      majModale('Même personne ?', htmlComparaison());
+    })
+    .catch(function (err) { majModale('Même personne ?', bloc(err.message, 'ko', '❌')); });
+}
+
+function htmlComparaison() {
+  var d = Cw.choix.d, c = d.compte, f = d.dossier, a = d.actuelle;
+  var ligne = function (nom, gauche, droite, ok) {
+    return '<div class="cmp"><span>' + nom + '</span><span>' + e(gauche || '—') +
+      '</span><span>' + e(droite || '—') + (ok ? ' ✅' : '') + '</span></div>';
+  };
+  var h = '<div class="cmp tete"><span></span><span>Compte du site</span>' +
+      '<span>Fiche ' + e(f.code_client) + '</span></div>' +
+    ligne('Nom', c.nom, f.nom, d.accord.nom === 'identique') +
+    ligne('Téléphone', c.telephone, f.telephone || f.whatsapp, d.accord.telephone) +
+    ligne('Courriel', c.identifiant, f.email, d.accord.email) +
+    ligne('Ville', c.ville, f.ville) +
+    ligne('Contient', porte(a), porte(f));
+
+  if (d.blocage) return h + '<div style="height:12px"></div>' + bloc(d.blocage, 'attention', '⛔');
+
+  h += '<div style="height:12px"></div>';
+  if (d.motif_requis) {
+    h += bloc('Ni le téléphone ni le courriel ne concordent. Appelle le numéro de ' +
+      'la fiche avant de relier : cette personne verra tout l\'historique.',
+      'attention', '⚠️');
+  }
+  if (d.autres_comptes.length) {
+    h += bloc('Cette fiche a déjà un compte : ' + d.autres_comptes[0].identifiant +
+      '. Les deux verront le même historique.', 'attention', '👥') +
+      '<label class="coche" id="cmp-second-l"><input type="checkbox" id="cmp-second">' +
+      '<span class="corps">Oui, les deux comptes sont à la même personne</span></label>';
+  }
+
+  if (a) {
+    h += '<div class="titre-section">Fiche à garder</div>' +
+      choixCw('garder', 'dossier', f.code_client + ' · ' + f.nom, porte(f)) +
+      choixCw('garder', 'site', a.code_client + ' · ' + a.nom, porte(a));
+  }
+  if (sansAccent(c.nom) !== sansAccent(f.nom) && c.nom) {
+    h += '<div class="titre-section">Nom sur la fiche</div>' +
+      choixCw('nom', 'dossier', f.nom, 'comme aujourd\'hui') +
+      choixCw('nom', 'site', c.nom, 'celui qu\'il a donné sur le site') +
+      '<div class="aide">L\'autre nom reste cherchable partout.</div>';
+  }
+
+  h += '<label class="champ" style="margin-top:12px"><span>Comment tu le sais' +
+      (d.motif_requis ? ' (obligatoire)' : '') + '</span>' +
+      '<input type="text" id="cmp-motif" placeholder="Confirmé par téléphone"></label>' +
+    '<label class="coche on"><input type="checkbox" id="cmp-mail" checked>' +
+      '<span class="corps">Prévenir le client par courriel</span></label>' +
+    '<div class="aide" id="cmp-bilan">' + bilanCw() + '</div>' +
+    '<div id="cmp-res"></div>' +
+    '<button class="btn vert" id="cmp-btn" onclick="relierCompteWeb()">Relier</button>' +
+    '<button class="btn vide" onclick="ecarterCompteWeb(\'' + e(c.compte_id) + '\',\'' +
+      e(f.client_id) + '\')">Ce n\'est pas la même personne</button>';
+  return h;
+}
+
+function choixCw(champ, valeur, titre, sous) {
+  var on = Cw.choix[champ] === valeur;
+  return '<label class="coche' + (on ? ' on' : '') + '"><input type="radio" name="cmp-' + champ +
+    '"' + (on ? ' checked' : '') + ' onchange="choisirCw(this,\'' + champ + '\',\'' + valeur + '\')">' +
+    '<span class="corps"><b>' + e(titre) + '</b><br><span class="sous-cw">' + e(sous) +
+    '</span></span></label>';
+}
+
+function choisirCw(el, champ, valeur) {
+  Cw.choix[champ] = valeur;
+  [].forEach.call(document.getElementsByName('cmp-' + champ), function (r) {
+    r.closest('.coche').classList.toggle('on', r.checked);
+  });
+  document.getElementById('cmp-bilan').innerHTML = bilanCw();
+}
+
+function bilanCw() {
+  var d = Cw.choix.d, f = d.dossier, a = d.actuelle;
+  if (!a) return 'Le compte ouvrira la fiche ' + e(f.code_client) + ' : ' + e(porte(f)) + '.';
+  var part = Cw.choix.garder === 'site' ? f : a, reste = part === f ? a : f;
+  var plein = porte(part);
+  return 'La fiche ' + e(part.code_client) + (plein === 'fiche vide'
+      ? ', vide, se ferme.'
+      : ' se ferme et ce qu\'elle porte passe sur ' + e(reste.code_client) + ' : ' + e(plein) + '.') +
+    ' Rien n\'est effacé, et ça se défait avec « Détacher ».';
+}
+
+function relierCompteWeb() {
+  var d = Cw.choix.d, b = document.getElementById('cmp-btn'), z = document.getElementById('cmp-res');
+  var second = document.getElementById('cmp-second');
+  z.innerHTML = '';
+  b.disabled = true; b.textContent = 'Un instant…';
+  api('admin_compte_relier', {
+    compte_id: d.compte.compte_id, client_id: d.dossier.client_id,
+    garder: Cw.choix.garder, nom: Cw.choix.nom,
+    motif: document.getElementById('cmp-motif').value.trim(),
+    prevenir: document.getElementById('cmp-mail').checked ? 'OUI' : 'NON',
+    second_compte: second && second.checked ? 'OUI' : 'NON'
+  }).then(function (r) {
+    fermerModale();
+    toast(r.message, 'ok');
+    apresCompteWeb(r.client_id);
+  }).catch(function (err) {
+    b.disabled = false; b.textContent = 'Relier';
+    z.innerHTML = bloc(err.message, 'ko', '❌');
+  });
+}
+
+/** Revenir là d'où on vient, avec des chiffres à jour. */
+function apresCompteWeb(clientId) {
+  if (Etat.onglet === 'rattach') return ongletRattachements();
+  if (Cli.dossier) ouvrirDossier(clientId);
+}
+
+function ecarterCompteWeb(compteId, clientId) {
+  api('admin_compte_ecarter', { compte_id: compteId, client_id: clientId })
+    .then(function (r) {
+      if (Nav.modaleOuverte) fermerModale();
+      toast(r.message, 'ok');
+      if (Etat.onglet === 'rattach') ongletRattachements();
+    })
+    .catch(function (err) { toast(err.message, 'ko'); });
+}
+
+function ouvrirDetacher(id) {
+  var c = compteWebParId(id);
+  modale('Détacher le compte',
+    bloc('Cette personne ne verra plus l\'historique de ' + c.fiche.nom + ', ' +
+      'tout de suite. Elle retrouve sa propre fiche, avec ce qu\'elle avait avant.',
+      'attention', '⚠️') +
+    '<label class="champ"><span>Pourquoi (obligatoire)</span>' +
+      '<input type="text" id="det-motif" placeholder="Ce n\'était pas la bonne personne"></label>' +
+    '<div id="det-res"></div>' +
+    '<button class="btn rouge" id="det-btn" onclick="detacherCompteWeb(\'' + e(id) + '\')">Détacher</button>');
+}
+
+function detacherCompteWeb(id) {
+  var b = document.getElementById('det-btn'), z = document.getElementById('det-res');
+  b.disabled = true; b.textContent = 'Un instant…';
+  api('admin_compte_detacher', { compte_id: id, motif: document.getElementById('det-motif').value.trim() })
+    .then(function (r) { fermerModale(); toast(r.message, 'ok'); apresCompteWeb(r.client_id); })
+    .catch(function (err) {
+      b.disabled = false; b.textContent = 'Détacher';
+      z.innerHTML = bloc(err.message, 'ko', '❌');
+    });
 }
 
 
@@ -3229,7 +3670,7 @@ function ouvrirRattachement(id) {
   } else if (!r.vise) {
     h += bloc('Aucun colis ne porte ce numéro de suivi. Faute de frappe, ou ' +
               'colis pas encore scanné à Miami. Refuse la demande, ou relie le ' +
-              'compte à la main depuis la fiche client si tu sais qui c\'est.',
+              'compte à la main plus bas, dans « Tous les comptes du site ».',
               'attention', '⛔');
   }
 
