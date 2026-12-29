@@ -451,6 +451,7 @@ function carteCourse(c) {
         (c.creneau ? ', ' + e(c.creneau.toLowerCase()) : '') + (c.distance_km ? ', ' + km(c.distance_km) : '') + '</div></div>' +
       '<span class="etat ' + e(c.statut) + '">' + (route ? 'En route' : 'À prendre') + '</span></div>' +
     '<p class="repere">' + e(c.repere) + '</p>' +
+    (c.precision_m ? '' : msg('Point placé à la main : fie-toi au repère et à la photo, et appelle en cas de doute.', 'attention')) +
     (c.remarque ? msg('« ' + c.remarque + ' »') : '') +
     zonePhotos(c.livraison_id, c.nb_photos) +
     '<a class="btn" target="_blank" rel="noopener" href="' + e(lienCarte(c)) + '">Itinéraire</a>' +
@@ -644,6 +645,9 @@ function montrerDetail(d) {
       (d.distance_km !== null ? '<div class="total"><span>Distance à vol d\'oiseau</span><span>' + km(d.distance_km) + '</span></div>' : '') +
       (d.creneau ? '<div class="total"><span>Quand</span><span>' + e(d.creneau) + '</span></div>' : '') +
       (d.remarque ? '<div class="total"><span>Remarque</span><span>' + e(d.remarque) + '</span></div>' : '') +
+      '<div class="total"><span>Point</span><span>' + (d.precision_m ? 'donné par le GPS, à ' + d.precision_m + ' m près' : 'placé à la main') + '</span></div>' +
+      (!d.precision_m && /^(demandee|prete|assignee)$/.test(st)
+        ? msg('Ce point n\'a pas été pris par GPS. Compare-le au repère avant le départ, ou appelle le client.', 'attention') : '') +
       '<a class="btn vide" style="margin-top:10px" target="_blank" rel="noopener" href="' + e(lienCarte(d)) + '">Voir sur la carte</a>';
     if (st === 'demandee') h += '<button class="btn vide" onclick="ouvrirPosition()">Corriger la position</button>';
   } else h += '<p style="margin:0">Le client n\'a pas encore envoyé sa position.</p>';
@@ -861,15 +865,36 @@ function reglerPaliers(b) {
   }
   regler('LIVRAISON_PALIERS_KM', l.join('|'), b);
 }
+/* La première réponse d'un téléphone vient souvent des antennes, à
+   plusieurs centaines de mètres. On écoute le GPS se préciser au lieu
+   de refuser sur cette première réponse. */
+function localiser(surProgres) {
+  return new Promise(function (ok, ko) {
+    var mieux = null, fini = false, veille = null;
+    var fin = function (erreur) {
+      if (fini) return;
+      fini = true; clearTimeout(horloge);
+      if (veille !== null) navigator.geolocation.clearWatch(veille);
+      if (mieux && mieux.accuracy <= 40) ok(mieux);
+      else ko(new Error(erreur || (mieux
+        ? 'Position à ' + Math.round(mieux.accuracy) + ' m près : trop imprécis. Sors devant l\'agence et réessaie.'
+        : 'Pas de signal GPS. Sors devant l\'agence et réessaie.')));
+    };
+    var horloge = setTimeout(function () { fin(); }, 30000);
+    veille = navigator.geolocation.watchPosition(function (p) {
+      if (!mieux || p.coords.accuracy < mieux.accuracy) {
+        mieux = { latitude: p.coords.latitude, longitude: p.coords.longitude, accuracy: p.coords.accuracy };
+        surProgres(Math.round(mieux.accuracy));
+      }
+      if (mieux.accuracy <= 15) fin();
+    }, function (e) {
+      if (e.code === 1) fin('Position refusée. Autorise-la dans les réglages du navigateur.');
+    }, { enableHighAccuracy: true, timeout: 30000, maximumAge: 0 });
+  });
+}
 function positionAgence(id, b) {
   if (!navigator.geolocation) { toast('Ce téléphone ne donne pas sa position.', 'ko'); return; }
-  faire(b, new Promise(function (ok, ko) {
-    navigator.geolocation.getCurrentPosition(function (p) {
-      if (p.coords.accuracy > 60) ko(new Error('Position à ' + Math.round(p.coords.accuracy) + ' m près : trop imprécis. Sors devant l\'agence et réessaie.'));
-      else ok(p.coords);
-    }, function () { ko(new Error('Position refusée ou introuvable. Autorise-la dans le navigateur.')); },
-    { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
-  }).then(function (c) {
+  faire(b, localiser(function (m) { b.textContent = 'À ' + m + ' m près, ça se précise…'; }).then(function (c) {
     return api('livraison_parametres', { agence_id: id, latitude: c.latitude, longitude: c.longitude });
   }), function () { toast('Position de l\'agence enregistrée.', 'ok'); ongletReglages(); });
 }

@@ -13,7 +13,7 @@
       met la remise en attente.
    ═══════════════════════════════════════════════════════════════════ */
 
-var VERSION = 'fls-livraison-v1';
+var VERSION = 'fls-livraison-v2';
 var COQUILLE = [
   './',
   './index.html',
