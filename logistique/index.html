@@ -795,6 +795,141 @@ function peutAntidater() {
   return !!(Etat.user && Etat.user.droits && Etat.user.droits.antidater);
 }
 
+/* ── Opération faite un autre jour ──
+ *
+ * Le réseau tombe, la remise se note sur papier, et se saisit plus tard
+ * à sa vraie date. Un seul bloc pour la livraison (« lv ») et pour le
+ * paiement d'une facture (« pay »).
+ *
+ * Fermé par défaut : le cas normal reste « maintenant », et un champ
+ * date toujours ouvert finirait par se remplir tout seul. Absent pour
+ * un agent — et le serveur refuse, même si l'écran était contourné.
+ */
+var Tard = { lv: null, pay: null };
+var TARD_TEXTE = {
+  lv:  { ouvrir: '📅 Remise faite un autre jour ?', date: 'Date réelle de la remise' },
+  pay: { ouvrir: '📅 Argent reçu un autre jour ?',  date: 'Date réelle du paiement' }
+};
+var TARD_MOTIF_MIN = 8;
+
+function peutDaterOperation() {
+  return !!(Etat.user && Etat.user.droits && Etat.user.droits.antidater_livraison);
+}
+
+function htmlTard(k) {
+  if (!peutDaterOperation()) return '';
+  return '<div id="tard-' + k + '" style="margin:0 0 12px">' + dedansTard(k) + '</div>';
+}
+
+function dedansTard(k) {
+  var t = Tard[k];
+  if (!t) {
+    return '<button type="button" class="btn vide petit" onclick="ouvrirTard(\'' + k + '\')">' +
+           TARD_TEXTE[k].ouvrir + '</button>';
+  }
+  return '<div style="border:1.5px solid #F9A825;border-radius:12px;padding:12px;background:#FFFDF5">' +
+    '<label class="champ"><span>' + TARD_TEXTE[k].date + '</span>' +
+      '<input type="date" id="tard-' + k + '-date" style="width:100%;padding:13px;' +
+      'font-size:16px;border:1px solid #D5DBE3;border-radius:11px;background:#fff" max="' + isoAujourdhui() + '" ' +
+      'value="' + e(t.date || '') + '" onchange="dateTard(\'' + k + '\')"></label>' +
+    '<label class="champ" style="margin-bottom:8px"><span>Pourquoi c\'est enregistré en retard ' +
+      '<span style="font-weight:400">— obligatoire</span></span>' +
+      '<input type="text" id="tard-' + k + '-motif" maxlength="300" ' +
+      'placeholder="Ex. : panne de réseau, reçu noté sur papier" value="' + e(t.motif || '') + '" ' +
+      'oninput="Tard.' + k + '.motif=this.value"></label>' +
+    '<div id="tard-' + k + '-info">' + infoTard(t) + '</div>' +
+    '<button type="button" class="btn vide petit" onclick="fermerTard(\'' + k + '\')">' +
+      'Non, c\'est fait aujourd\'hui</button></div>';
+}
+
+function infoTard(t) {
+  if (t.erreur) return bloc(t.erreur, 'ko', '⚠️');
+  if (t.cherche) return '<div style="font-size:12.5px;color:var(--doux);margin-bottom:8px">Vérification…</div>';
+  if (!t.info || !t.info.antidate) return '';
+  return bloc('Comptée en ' + t.info.mois + ', au ' + t.info.jour_fr + '. L\'heure réelle de ' +
+              'saisie et ton nom restent au journal.', 'info', '📅') +
+         (t.info.avis || []).map(function (a) { return bloc(a, 'attention', '⚠️'); }).join('');
+}
+
+function poserTard(k) {
+  var z = document.getElementById('tard-' + k);
+  if (z) z.innerHTML = dedansTard(k);
+}
+function ouvrirTard(k) { Tard[k] = { date: '', motif: '' }; poserTard(k); }
+function fermerTard(k) { Tard[k] = null; poserTard(k); tauxTard(k, 0); }
+
+/** Le serveur dit tout de suite si la date passe, et à quel taux. */
+function dateTard(k) {
+  var t = Tard[k];
+  if (!t) return;
+  var champ = document.getElementById('tard-' + k + '-date');
+  if (champ) t.date = champ.value;
+  t.info = null; t.erreur = '';
+  if (!t.date) { poserInfoTard(k); tauxTard(k, 0); return; }
+
+  t.cherche = true; poserInfoTard(k);
+  var demande = t.date, q = { date_operation: t.date };
+  if (k === 'pay') q.facture_id = (Fact.courante || {}).facture_id;
+  else q.trackings = Object.keys(Livr.coches).filter(function (x) { return Livr.coches[x]; }).join(',');
+
+  api('facture_date_verifier', q).then(function (d) {
+    if (Tard[k] !== t || t.date !== demande) return;
+    t.cherche = false; t.info = d;
+    poserInfoTard(k);
+    tauxTard(k, d.antidate ? Number(d.taux) : 0);
+  }).catch(function (err) {
+    if (Tard[k] !== t || t.date !== demande) return;
+    t.cherche = false; t.erreur = err.message;
+    poserInfoTard(k);
+    tauxTard(k, 0);
+  });
+}
+function poserInfoTard(k) {
+  var z = document.getElementById('tard-' + k + '-info');
+  if (z && Tard[k]) z.innerHTML = infoTard(Tard[k]);
+}
+
+/** Le taux du jour choisi remplace celui de l'écran ; 0 le rétablit. */
+function tauxTard(k, taux) {
+  if (k === 'pay') {
+    var avant = tauxPaiement();
+    Fact.tauxJour = taux || 0;
+    if (tauxPaiement() !== avant) basculerDevisePaiement();
+    return;
+  }
+  if (!Livr.prep) return;
+  if (!Livr.tauxJour) Livr.tauxJour = Number(Livr.prep.taux);
+  var nouveau = taux || Livr.tauxJour;
+  if (Number(Livr.prep.taux) === nouveau) return;
+  Livr.prep.taux = nouveau;
+  majTotauxSeuls();
+  var l = document.getElementById('lv-totaux');
+  if (l) l.innerHTML = blocTotaux();
+  if (document.getElementById('lv-devise')) basculerDeviseLivraison();
+}
+
+/** Ce qui part avec l'opération. Rend null si quelque chose manque. */
+function envoiTard(k) {
+  var t = Tard[k];
+  if (!t) return {};
+  if (!t.date) { toast('Choisis la date, ou touche « Non, c\'est fait aujourd\'hui ».', 'ko'); return null; }
+  if (t.date === isoAujourdhui()) return {};
+  if (t.cherche) { toast('Un instant, la date se vérifie.', 'ko'); return null; }
+  if (t.erreur) { toast(t.erreur, 'ko'); return null; }
+  if (String(t.motif || '').trim().length < TARD_MOTIF_MIN) {
+    toast('Écris pourquoi c\'est enregistré en retard.', 'ko');
+    var c = document.getElementById('tard-' + k + '-motif'); if (c) c.focus();
+    return null;
+  }
+  return { date_operation: t.date, motif_date: String(t.motif).trim() };
+}
+
+/** « 2027-01-02 » → « 02/01/2027 », sans passer par UTC. */
+function jourFr(iso) {
+  var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ''));
+  return m ? m[3] + '/' + m[2] + '/' + m[1] : '';
+}
+
 function villeAgence(id) {
   var a = (Etat.ref && Etat.ref.agences || []).filter(function (x) { return x.agence_id === id; })[0];
   return a ? a.ville : id;
@@ -936,7 +1071,7 @@ function coordonnees_() {
 }
 
 /** L'en-tête et le pied de page, identiques sur tous les documents. */
-function enteteDoc(titre, reference, date) {
+function enteteDoc(titre, reference, date, avantDate) {
   var ent = marque_('NOM_ENTREPRISE', MARQUE_DEFAUT.nom);
   return '<div class="doc-tete">' +
       '<div><div class="doc-marque">' + e(ent) +
@@ -948,7 +1083,7 @@ function enteteDoc(titre, reference, date) {
     '<div class="doc-titre"><span>' + e(titre) + '</span>' +
       '<span>' + e(reference) + '</span></div>' +
     '<div style="text-align:right;font-size:9pt;color:#5F7183;margin-top:-3mm;' +
-      'margin-bottom:4mm">Émis le ' + e(date) + '</div>';
+      'margin-bottom:4mm">' + (avantDate || 'Émis le ') + '' + e(date) + '</div>';
 }
 
 function piedDoc(mention) {
@@ -1013,8 +1148,14 @@ function factureA4(f) {
 
   var h = '<div class="doc">' +
     enteteDoc('FACTURE DE LIVRAISON', f.facture_id,
-              new Date(f.date || Date.now()).toLocaleDateString('fr-FR')) +
+              new Date(f.date || Date.now()).toLocaleDateString('fr-FR'),
+              f.saisie ? 'Remise du ' : '') +
     blocClient(f.client, f.ville_agence || '', 'Agence de retrait', 'Haïti') +
+
+    /* La date du document est celle de la remise. Celle de la saisie
+       s'écrit aussi : un papier qui tait l'écart est un papier faux. */
+    (f.saisie ? '<div style="font-size:11px;color:#555;margin:0 0 8px">Facture ' +
+      'enregistrée le ' + jourFr(f.saisie.le) + '.</div>' : '') +
 
     '<table class="doc-t"><thead><tr>' +
       '<th>Colis</th><th>Contenu</th>' +
@@ -1071,7 +1212,10 @@ function recuFacture(f) {
     '<div class="rec-sep"></div>' +
     '<div class="rec-l"><span>Client</span><b>' + e(f.client.nom_complet) + '</b></div>' +
     '<div class="rec-l"><span>Date</span><span>' +
-      new Date(f.date || Date.now()).toLocaleString('fr-FR') + '</span></div>' +
+      (f.saisie ? new Date(f.date).toLocaleDateString('fr-FR')
+                : new Date(f.date || Date.now()).toLocaleString('fr-FR')) + '</span></div>' +
+    (f.saisie ? '<div class="rec-l"><span>Enregistrée le</span><span>' +
+      jourFr(f.saisie.le) + '</span></div>' : '') +
     '<div class="rec-l"><span>Colis</span><b>' + f.nb_colis + '</b></div>' +
     '<div class="rec-l"><span>Poids</span><span>' + n2(f.poids_lb) + ' lb</span></div>' +
     '<div class="rec-sep"></div>' +
@@ -3692,7 +3836,7 @@ function ouvrirFactures(clientId, nom) {
         e(f.facture_id) + '\')"><div class="corps">' +
         '<div class="t1">' + e(f.facture_id) + '</div>' +
         '<div class="t2">' + dateCourte(f.date) + ' · ' + (f.nb_colis || 0) +
-          ' colis</div></div>' +
+          ' colis' + (f.saisie_le ? ' · saisie le ' + jourFr(f.saisie_le) : '') + '</div></div>' +
         '<div class="droite"><div style="font-weight:800">' +
           usd(f.montant_usd) + '</div>' +
         (du > 0.01
@@ -3733,7 +3877,10 @@ function recuPaiement(v) {
 
     '<div class="rec-l"><span>Client</span><b>' + e(v.client_nom || '') + '</b></div>' +
     '<div class="rec-l"><span>Date</span><span>' +
-      new Date().toLocaleString('fr-FR') + '</span></div>' +
+      (v.saisie ? new Date(v.date).toLocaleDateString('fr-FR')
+                : new Date().toLocaleString('fr-FR')) + '</span></div>' +
+    (v.saisie ? '<div class="rec-l"><span>Enregistré le</span><span>' +
+      jourFr(v.saisie.le) + '</span></div>' : '') +
     '<div class="rec-l"><span>Facture</span><span>' + e(v.facture_id) + '</span></div>' +
     '<div class="rec-sep"></div>' +
 
@@ -3789,7 +3936,7 @@ function recuPaiement(v) {
 
 /* La facture ouverte, pour que l'écran d'encaissement sache de quoi
    il parle sans la redemander au serveur. */
-var Fact = { courante: null };
+var Fact = { courante: null, tauxJour: 0 };
 
 /**
  * L'encaissement.
@@ -3807,6 +3954,7 @@ function ouvrirPaiement(factureId) {
   if (reste <= 0.009) { toast('Facture déjà soldée.'); return; }
 
   var modes = ['cash', 'moncash', 'natcash', 'virement', 'carte', 'autre'];
+  Tard.pay = null; Fact.tauxJour = 0;
 
   modale('Encaisser — ' + f.facture_id,
     '<div class="total"><span class="l">Client</span><b>' +
@@ -3843,6 +3991,7 @@ function ouvrirPaiement(factureId) {
     '</select></label>' +
 
     '<div id="pay-apercu" style="font-size:13px;color:var(--doux);margin:6px 2px"></div>' +
+    htmlTard('pay') +
 
     '<button class="btn vert" id="pay-ok" onclick="enregistrerPaiement()">' +
       '💵 Encaisser et imprimer le reçu</button>');
@@ -3855,6 +4004,7 @@ function ouvrirPaiement(factureId) {
 /** Le taux du moment, tel que la facture l'a figé. */
 function tauxPaiement() {
   var f = Fact.courante || {};
+  if (Number(Fact.tauxJour) > 0) return Number(Fact.tauxJour);
   return Number(f.taux) > 0 ? Number(f.taux) : 0;
 }
 
@@ -3942,6 +4092,9 @@ function enregistrerPaiement() {
     return;
   }
 
+  var tard = envoiTard('pay');
+  if (!tard) return;
+
   /* Le bouton se désarme pendant l'appel. Sur une connexion lente, un
      agent pressé appuie deux fois — et encaisse deux fois. */
   var btn = document.getElementById('pay-ok');
@@ -3950,6 +4103,8 @@ function enregistrerPaiement() {
   api('facture_payer', { facture_id: f.facture_id,
                          montant_saisi: saisi,
                          devise: gdes ? 'Gourdes' : 'USD',
+                         date_operation: tard.date_operation || '',
+                         motif_date: tard.motif_date || '',
                          methode: mode })
   .then(function (d) {
     fermerModaleDom();
@@ -3958,6 +4113,7 @@ function enregistrerPaiement() {
     imprimer(recuPaiement({
       facture_id: d.facture_id,
       revenu_id: d.revenu_id,
+      date: d.date, saisie: d.saisie || null,
       client_nom: f.client_nom,
       versement_usd: Number(d.versement_usd) || enUsd,
       /* Le reçu porte ce que le client a tendu. « Reçu 2 700 Gdes » se
@@ -3994,7 +4150,7 @@ function ouvrirFacture(id) {
     // On reconstruit la forme attendue par factureA4 : le même document
     // qu'à la livraison, réimprimé à l'identique.
     var pour = {
-      facture_id: f.facture_id, date: f.date,
+      facture_id: f.facture_id, date: f.date, saisie: f.saisie || null,
       client: cl, ville_agence: d.agence ? d.agence.ville : '',
       lignes_detail: d.lignes, nb_colis: f.nb_colis, poids_lb: f.poids_total,
       sous_total_usd: f.montant_usd, remise_usd: 0,
@@ -4020,7 +4176,9 @@ function ouvrirFacture(id) {
       '<div class="total"><span class="l">Client</span><b>' +
         e(cl.nom_complet || '') + '</b></div>' +
       '<div class="total"><span class="l">Date</span><span>' +
-        dateCourte(f.date) + '</span></div>' +
+        (f.saisie ? jourFr(f.saisie.jour) : dateCourte(f.date)) + '</span></div>' +
+      (f.saisie ? bloc('Saisie le ' + jourFr(f.saisie.le) + ' par ' + f.saisie.par + ' : ' +
+                       f.saisie.motif, 'info', '📅') : '') +
       '<div class="total"><span class="l">' + f.nb_colis + ' colis · ' +
         n2(f.poids_total) + ' lb</span><span>' + usd(f.montant_usd) + '</span></div>' +
       '<div class="total"><span class="l">Au taux ' + n0(f.taux) + '</span><b>' +
@@ -4391,6 +4549,11 @@ function preparerLivraison(clientId) {
     Livr.coches = {};
     Livr.frais = [];
     Livr.ecartes = [];
+    /* Les remises à zéro de l'écran oublient le catalogue ; sans cette
+       ligne, « Livraison suivante » s'arrêtait sur une erreur. */
+    Livr.catalogue = [];
+    Livr.tauxJour = 0;
+    Tard.lv = null;
     // Tout coché par défaut : le cas courant est « il prend tout »
     d.colis.forEach(function (c) { Livr.coches[c.tracking] = true; });
     rendreLivraison();
@@ -4425,10 +4588,12 @@ function preparerLivraison(clientId) {
 function basculerCoche(t) {
   Livr.coches[t] = !Livr.coches[t];
   rendreLivraison();
+  if (Tard.lv && Tard.lv.date) dateTard('lv');
 }
 function cocherTout(on) {
   Livr.prep.colis.forEach(function (c) { Livr.coches[c.tracking] = on; });
   rendreLivraison();
+  if (Tard.lv && Tard.lv.date) dateTard('lv');
 }
 
 function totauxLivraison() {
@@ -4671,6 +4836,7 @@ function rendreLivraison() {
         '<option value="virement">Virement / chèque</option>' +
       '</select></label>' +
 
+      htmlTard('lv') +
       '<div id="lv-res"></div>' +
       '<button class="btn vert" id="lv-btn" ' + (t.nb ? '' : 'disabled') +
         ' onclick="validerLivraison()">Facturer et remettre ' + t.nb + ' colis</button>' +
@@ -4896,6 +5062,9 @@ function validerLivraison() {
   if (paye > t.net) { paye = t.net; payeSaisi = netDansLaDevise(t); }
   paye = Math.round(paye * 100) / 100;
 
+  var tard = envoiTard('lv');
+  if (!tard) return;
+
   var b = document.getElementById('lv-btn');
   b.disabled = true; b.textContent = 'Facturation…';
 
@@ -4911,9 +5080,12 @@ function validerLivraison() {
     montant_paye_usd: paye,
     devise: gdes ? 'Gourdes' : 'USD',
     montant_paye_saisi: payeSaisi,
+    date_operation: tard.date_operation || '',
+    motif_date: tard.motif_date || '',
     methode: document.getElementById('lv-methode').value
   }).then(function (f) {
     bip();
+    Tard.lv = null;
     Livr = { client: null, prep: null, coches: {}, catalogue: [], ecartes: [], frais: [] };
     afficherFacture(f);
   }).catch(function (err) {
@@ -4926,6 +5098,7 @@ function validerLivraison() {
 function afficherFacture(f) {
   poser(
     bloc('Facture ' + f.facture_id + ' — ' + f.nb_colis + ' colis remis.', 'ok', '✅') +
+    (f.antidate_message ? bloc(f.antidate_message, 'info', '📅') : '') +
     (f.avertissement ? bloc(f.avertissement, 'attention', '⚠️') : '') +
     '<div class="carte">' +
       '<div style="font-size:21px;font-weight:800">' + e(f.facture_id) + '</div>' +
